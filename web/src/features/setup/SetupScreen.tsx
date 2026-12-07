@@ -9,6 +9,8 @@ export function SetupScreen({ onDone }: { onDone: (c: Config) => void }) {
 
   async function connect() {
     setError('');
+    const hint = urlHint(apiUrl.trim());
+    if (hint) return setError(hint);
     setBusy(true);
     try {
       const cfg = { apiUrl: apiUrl.trim(), token: token.trim() };
@@ -56,4 +58,17 @@ export function SetupScreen({ onDone }: { onDone: (c: Config) => void }) {
       </form>
     </div>
   );
+}
+
+/** Типові помилки з URL: бібліотека, тестове розгортання, сторінка редактора. */
+export function urlHint(url: string): string {
+  if (/\/macros\/library\//.test(url)) {
+    return 'Це URL бібліотеки, а потрібен вебзастосунок. В Apps Script: Розгорнути → Керувати розгортаннями → тип «Вебзастосунок» → скопіюй URL, що закінчується на /exec.';
+  }
+  if (/script\.google\.com\/(home|d\/)/.test(url)) {
+    return 'Це посилання на редактор скрипта. Потрібен URL вебзастосунку: Розгорнути → Керувати розгортаннями → URL, що закінчується на /exec.';
+  }
+  if (/\/dev\/?$/.test(url)) return 'Це тестове розгортання (/dev) — воно не працює з апкою. Візьми URL, що закінчується на /exec.';
+  if (/script\.google\.com/.test(url) && !/\/exec\/?$/.test(url)) return 'URL вебзастосунку має закінчуватись на /exec.';
+  return '';
 }
