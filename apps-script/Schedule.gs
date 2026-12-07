@@ -222,3 +222,67 @@ function dueAlerts(days, subs, now, sent) {
   });
   return out;
 }
+
+/** Стан слоту на київський момент {date, hm} у днях days: '0' | '1' | '2' | null (дня немає). */
+function slotAt(days, date, hm) {
+  var d = days && days[date];
+  if (!d) return null;
+  var p = hm.split(':');
+  return d.slots.charAt(Math.floor((Number(p[0]) * 60 + Number(p[1])) / SLOT_MIN));
+}
+
+/**
+ * Чи зміна графіка робить відключення «вже зараз» для пристрою — коли звичайне попередження за N хв
+ * вже не встигне (або взагалі не спрацює, бо початок у минулому).
+ *   'off'  — за новим графіком світла вже немає, а за старим було;
+ *   'soon' — нове/перенесене відключення почнеться раніше, ніж найбільший обраний запас sub.leads.
+ * Повертає null або { kind, date, title, body, keys } — keys: ключі SENT, щоб alertTick не дублював.
+ */
+function urgentChange(oldDays, newDays, sub, now) {
+  var tl = buildTimeline(newDays, now.date);
+  if (!tl) return null;
+  var nowAbs = dayDiff(tl.base, now.date) * 1440 + now.min;
+  var b = findBlocks(tl.slots).filter(function (x) { return x.hardStart !== null && x.hardEnd * SLOT_MIN > nowAbs; })[0];
+  if (!b) return null;
+  var startP = slotPoint(tl.base, b.hardStart);
+  var endP = slotPoint(tl.base, b.hardEnd);
+  var open = b.hardEnd >= tl.slots.length;
+  var endText = (open ? 'щонайменше до ' : 'до ') + pointText(endP, now.date);
+  var range = pointText(startP, now.date) + '–' + pointText(endP, now.date);
+  var start = b.hardStart * SLOT_MIN;
+
+  if (start <= nowAbs) {
+    var nowP = { date: now.date, hm: hmOf(Math.floor(now.min / SLOT_MIN) * SLOT_MIN) };
+    if (slotAt(oldDays, nowP.date, nowP.hm) === '1') return null; // і раніше світла не мало бути
+    return {
+      kind: 'off',
+      date: startP.date,
+      title: '⚡ Графік змінено — світла вже немає',
+      body: 'За новим графіком без світла ' + endText + ' (відключення ' + range + ')',
+      keys: []
+    };
+  }
+
+  var leads = (sub.leads || []).filter(function (l) { return l > 0; });
+  var inMin = start - nowAbs;
+  if (!leads.length || inMin >= Math.max.apply(null, leads)) return null; // звичайне попередження встигне
+  // те саме відключення вже було в старому графіку — попередження йде своїм ходом
+  var prevStart = slotAt(oldDays, startP.date, startP.hm);
+  var before = slotPoint(tl.base, b.hardStart - 1);
+  if (prevStart === '1' && slotAt(oldDays, before.date, before.hm) !== '1') return null;
+
+  var id = sub.id || sub.endpoint;
+  var keys = [];
+  var anchors = [['off', startP]];
+  if (b.start < b.hardStart) anchors.push(['switch', slotPoint(tl.base, b.start)]);
+  anchors.forEach(function (a) {
+    leads.forEach(function (l) { keys.push(id + '|' + a[0] + '|' + a[1].date + ' ' + a[1].hm + '|' + l); });
+  });
+  return {
+    kind: 'soon',
+    date: startP.date,
+    title: '⚡ Графік змінено — відключення через ' + durationText(inMin),
+    body: 'За новим графіком без світла ' + range,
+    keys: keys
+  };
+}

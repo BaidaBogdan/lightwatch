@@ -316,3 +316,52 @@ test('без Fetch.gs — зрозуміла помилка замість «fet
   assert.equal(r.ok, false);
   assert.match(r.error, /бракує файлів: Fetch\.gs/);
 });
+
+test('зміна графіка: відключення вже почалось — «світла вже немає», без звичайного «змінено»', () => {
+  const w = world();
+  w.subscribe('me', { leads: [30] });
+  w.subscribe('quiet', { leads: [], changes: false }); // нічого не хоче
+  w.ctx.fetchAndDiff(at('11:00'));
+  w.inbox();
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30', '16:00-18:00') });
+  w.ctx.fetchAndDiff(at('16:20'));
+  const msgs = w.inbox();
+  assert.deepEqual(msgs.map((m) => `${m.to}: ${m.title}`), ['me: ⚡ Графік змінено — світла вже немає']);
+  assert.match(msgs[0].body, /без світла до 18:00 \(відключення 16:00–18:00\)\. Було: 11:00–14:30\. Стало: 11:00–14:30, 16:00–18:00/);
+  // попередження «скоро» вже не прийде (початок у минулому)
+  w.ctx.sendDueAlerts(at('16:21'));
+  assert.equal(w.inbox().length, 0);
+});
+
+test('зміна графіка: відключення раніше за запас — одразу «через N хв», alertTick не дублює', () => {
+  const w = world();
+  w.subscribe('me', { leads: [60, 15] });
+  w.subscribe('alerts-only', { leads: [30], changes: false });
+  w.subscribe('changes-only', { leads: [] });
+  w.ctx.fetchAndDiff(at('15:00'));
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30', '16:00-18:00') });
+  w.ctx.fetchAndDiff(at('15:40'));
+  assert.deepEqual(w.inbox().map((m) => `${m.to}: ${m.title}`).sort(), [
+    'alerts-only: ⚡ Графік змінено — відключення через 20 хв',
+    'changes-only: 🔄 Графік на сьогодні змінено',
+    'me: ⚡ Графік змінено — відключення через 20 хв'
+  ]);
+  for (const hm of ['15:41', '15:45', '15:50']) w.ctx.sendDueAlerts(at(hm));
+  assert.equal(w.inbox().length, 0);
+});
+
+test('зміна графіка: відключення далеко або вже відоме — звичайний пуш, попередження вчасно', () => {
+  const w = world();
+  w.subscribe('me', { leads: [30] });
+  w.ctx.fetchAndDiff(at('09:00'));
+  // відключення 11:00 вже було відоме; змінилось лише закінчення
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-15:30') });
+  w.ctx.fetchAndDiff(at('10:45'));
+  assert.deepEqual(w.inbox().map((m) => m.title), ['🔄 Графік на сьогодні змінено']);
+  // нове — далеко (через 3 год)
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-15:30', '18:00-20:00') });
+  w.ctx.fetchAndDiff(at('15:00'));
+  assert.deepEqual(w.inbox().map((m) => m.title), ['🔄 Графік на сьогодні змінено']);
+  w.ctx.sendDueAlerts(at('17:30'));
+  assert.deepEqual(w.inbox().map((m) => m.title), ['⚡ Відключення через 30 хв']);
+});

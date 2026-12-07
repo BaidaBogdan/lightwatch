@@ -127,6 +127,43 @@ function sendDueAlerts(now) {
   return count;
 }
 
+/**
+ * Пуші про зміни графіка — окремо для кожного пристрою.
+ * Якщо зміна робить відключення «вже зараз» (urgentChange), пристрій отримує один термінований пуш
+ * замість звичайного «графік змінено» на ту дату — навіть коли «Зміни графіка» вимкнені, але є попередження.
+ */
+function sendChangePushes(events, oldDays, newDays, k) {
+  var today = k.date;
+  var rows = readTable('PushSubs');
+  var props = PropertiesService.getScriptProperties();
+  var sent = {};
+  try { sent = JSON.parse(props.getProperty('SENT') || '{}'); } catch (e) { sent = {}; }
+  var gone = {};
+  rows.forEach(function (r) {
+    var sub = { id: subId(r.endpoint), endpoint: r.endpoint, leads: splitLeads(r.leads) };
+    var u = r.changes || sub.leads.length ? urgentChange(oldDays, newDays, sub, k) : null;
+    var out = [];
+    if (u) {
+      var same = events.filter(function (ev) { return ev.date === u.date && ev.kind !== 'tomorrow'; })[0];
+      var body = u.body + (same && same.kind === 'changed' ? '. ' + changeSummary(same.before, same.after) : '');
+      out.push({ title: u.title, body: body, tag: 'graph-' + u.date, url: './?open=now' });
+      u.keys.forEach(function (key) { sent[key] = today; });
+    }
+    events.forEach(function (ev) {
+      if (u && ev.date === u.date && ev.kind !== 'tomorrow') return; // уже в терміновому пуші
+      if (r[ev.kind === 'tomorrow' ? 'tomorrow' : 'changes']) out.push(eventPayload(ev, today));
+    });
+    out.forEach(function (p) {
+      if (gone[r.endpoint]) return;
+      var code = sendPush(r, p);
+      if (code === 404 || code === 410) gone[r.endpoint] = true;
+      else if (code >= 400) console.warn('push ' + code);
+    });
+  });
+  props.setProperty('SENT', JSON.stringify(sent));
+  removeGone(gone);
+}
+
 // ---------- відправка ----------
 
 /** Шле payload усім підпискам, що проходять filter(row). */

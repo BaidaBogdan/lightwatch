@@ -60,6 +60,7 @@ function fetchAndDiff(now) {
 
   var first = !st.days;
   st.days = st.days || {};
+  var oldDays = JSON.parse(JSON.stringify(st.days));
   st.group = addr.group;
   var stamp = nowIso();
   Object.keys(parsed).sort().forEach(function (date) {
@@ -107,14 +108,11 @@ function fetchAndDiff(now) {
     });
   }
 
-  var log = [];
-  events.forEach(function (ev) {
-    if (ev.kind === 'group') return;
-    var p = eventPayload(ev, today);
-    log.push({ at: stamp, date: ev.date, kind: ev.kind, before: ev.before, after: ev.after, summary: p.body });
-    var flag = ev.kind === 'tomorrow' ? 'tomorrow' : 'changes';
-    broadcast(function (s) { return s[flag]; }, p);
+  var graphEvents = events.filter(function (ev) { return ev.kind !== 'group'; });
+  var log = graphEvents.map(function (ev) {
+    return { at: stamp, date: ev.date, kind: ev.kind, before: ev.before, after: ev.after, summary: eventPayload(ev, today).body };
   });
+  if (graphEvents.length) sendChangePushes(graphEvents, oldDays, st.days, k);
   if (log.length) {
     appendRows('Changes', log);
     // журнал не росте безкінечно (і лишається в межах рядків із текстовим форматом)
