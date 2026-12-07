@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useBootstrap, useRefresh } from '../../api/hooks';
 import { Skeleton, timeAgo } from '../../components/ui';
 import { toast } from '../../components/Toast';
-import { addDays, currentStatus, durationText, kyivNow, type Status, weekdayLabel } from '../../lib/schedule';
-import { DayCard } from './DayCard';
+import { addDays, currentStatus, durationText, findBlocks, hoursText, kyivNow, offHours, type Status, weekdayLabel } from '../../lib/schedule';
+import { Dial } from './Dial';
+import { ScheduleList } from './ScheduleList';
 
 /** Поточний київський час, оновлюється кожні 10 с і при поверненні в апку. */
 function useNow() {
@@ -20,20 +21,26 @@ function useNow() {
   return now;
 }
 
+type Day = 'today' | 'tomorrow';
+
 export function NowScreen() {
   const q = useBootstrap();
   const refresh = useRefresh();
   const now = useNow();
   const [busy, setBusy] = useState(false);
+  const [day, setDay] = useState<Day>('today');
   const b = q.data;
 
   if (!b) {
-    return q.error ? <p className="error pad center">{(q.error as Error).message}</p> : <Skeleton />;
+    return q.error ? <p className="error pad center">{(q.error as Error).message}</p> : <Skeleton blocks={[56, 44, 340, 200]} />;
   }
 
   const today = now.date;
   const tomorrow = addDays(today, 1);
-  const status = currentStatus(b.days, now);
+  const date = day === 'today' ? today : tomorrow;
+  const rec = b.days[date];
+  const nowMin = day === 'today' ? now.min + now.sec / 60 : undefined;
+  const dayHours = (d: string) => (b.days[d] ? hoursText(offHours(b.days[d].slots)) : null);
 
   const onRefresh = async () => {
     setBusy(true);
@@ -58,33 +65,46 @@ export function NowScreen() {
         </div>
       </header>
 
-      <StatusCard status={status} />
-
       {b.errorCount > 0 && (
         <div className="banner err">
           Не вдається оновити графік ({b.lastError}). Показуємо останній відомий — від {timeAgo(b.lastOkAt)}.
         </div>
       )}
 
-      {b.days[today] ? (
-        <DayCard title="Сьогодні" sub={weekdayLabel(today)} slots={b.days[today].slots} nowMin={now.min + now.sec / 60} />
+      <div className="segmented wide day-tabs" role="tablist">
+        {(['today', 'tomorrow'] as Day[]).map((d) => {
+          const h = dayHours(d === 'today' ? today : tomorrow);
+          return (
+            <button key={d} role="tab" aria-selected={day === d} className={day === d ? 'active' : ''} onClick={() => setDay(d)}>
+              {d === 'today' ? 'Сьогодні' : 'Завтра'}
+              <span className="tab-sub">{h === null ? 'ще немає' : h === '0 год' ? 'без відключень' : `${h} без світла`}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <section className="card dial-card">
+        <Dial slots={rec?.slots} nowMin={rec ? nowMin : undefined} empty={!rec}>
+          {day === 'today' ? <StatusCenter status={currentStatus(b.days, now)} /> : <DayCenter slots={rec?.slots} />}
+        </Dial>
+        <p className="dial-date">{weekdayLabel(date)}</p>
+        <Legend />
+      </section>
+
+      {rec ? (
+        <section className="card">
+          <h2>Розклад</h2>
+          <ScheduleList slots={rec.slots} nowMin={nowMin} />
+        </section>
       ) : (
         <section className="card">
-          <h2>Сьогодні</h2>
-          <p className="muted small">Графіка на сьогодні немає — схоже, відключення за чергами зараз не застосовуються.</p>
+          <p className="muted small">
+            {day === 'today'
+              ? 'Графіка на сьогодні немає — схоже, відключення за чергами зараз не застосовуються.'
+              : 'Графік на завтра ще не опубліковано. Зазвичай він з\'являється ввечері — прийде сповіщення.'}
+          </p>
         </section>
       )}
-
-      {b.days[tomorrow] ? (
-        <DayCard title="Завтра" sub={weekdayLabel(tomorrow)} slots={b.days[tomorrow].slots} />
-      ) : (
-        <section className="card tomorrow-empty">
-          <h2>Завтра</h2>
-          <p className="muted small">Графік ще не опубліковано. Зазвичай він з'являється ввечері — прийде сповіщення.</p>
-        </section>
-      )}
-
-      <Legend />
 
       <div className="refresh-row">
         <span className="small muted">Перевірено о {timeAgo(b.lastFetchAt)}</span>
@@ -96,90 +116,69 @@ export function NowScreen() {
   );
 }
 
-function StatusCard({ status }: { status: Status }) {
-  let cls = 'on';
-  let icon = '💡';
-  let title = '';
-  let sub: React.ReactNode = null;
-  let big: string | null = null;
+function Center({ cls, title, big, sub }: { cls: string; title: string; big?: string | null; sub?: ReactNode }) {
+  return (
+    <div className={`center ${cls}`} aria-live="polite">
+      <div className="c-title">{title}</div>
+      {big && <div className="c-big">{big}</div>}
+      {sub && <div className="c-sub">{sub}</div>}
+    </div>
+  );
+}
 
+function StatusCenter({ status }: { status: Status }) {
   switch (status.kind) {
     case 'unknown':
-      cls = 'unknown';
-      icon = '❔';
-      title = 'Графіка немає';
-      sub = 'Даних про відключення на сьогодні немає';
-      break;
+      return <Center cls="unknown" title="Графіка немає" sub="на сьогодні" />;
     case 'on':
-      title = 'Світло є';
-      if (status.next) {
-        big = durationText(status.next.inMin);
-        sub = (
-          <>
-            до відключення о <b>{status.next.at}</b>
-            {status.next.maybeAt && <span className="muted"> (можливо з {status.next.maybeAt})</span>}
-          </>
-        );
-      } else {
-        sub = status.tail ? 'Відключень більше не заплановано' : 'Сьогодні відключень більше немає';
-      }
-      break;
+      return status.next ? (
+        <Center
+          cls="on"
+          title="💡 Світло є"
+          big={durationText(status.next.inMin)}
+          sub={
+            <>
+              до відключення о <b>{status.next.at}</b>
+              {status.next.maybeAt && <span className="muted"> (можливо з {status.next.maybeAt})</span>}
+            </>
+          }
+        />
+      ) : (
+        <Center cls="on" title="💡 Світло є" sub={status.tail ? 'відключень більше не заплановано' : 'сьогодні відключень більше немає'} />
+      );
     case 'off':
-      cls = 'off';
-      icon = '🕯️';
-      title = 'Світла немає';
-      big = status.open ? null : durationText(status.inMin);
-      sub = status.open ? (
-        <>
-          за графіком щонайменше до <b>{status.until}</b>
-        </>
+      return status.open ? (
+        <Center cls="off" title="🕯️ Світла немає" sub={<>за графіком щонайменше до <b>{status.until}</b></>} />
       ) : (
-        <>
-          до увімкнення о <b>{status.until}</b>
-          {status.maybeUntil && <span className="muted"> (перемикання до {status.maybeUntil})</span>}
-        </>
+        <Center
+          cls="off"
+          title="🕯️ Світла немає"
+          big={durationText(status.inMin)}
+          sub={
+            <>
+              до увімкнення о <b>{status.until}</b>
+              {status.maybeUntil && <span className="muted"> (до {status.maybeUntil})</span>}
+            </>
+          }
+        />
       );
-      break;
     case 'switch-before':
-      cls = 'maybe';
-      icon = '⚠️';
-      title = 'Можливе відключення';
-      big = status.offAt ? durationText(status.inMin) : null;
-      sub = status.offAt ? (
-        <>
-          час на перемикання, за графіком без світла з <b>{status.offAt}</b>
-        </>
+      return status.offAt ? (
+        <Center cls="maybe" title="⚠️ Перемикання" big={durationText(status.inMin)} sub={<>до відключення о <b>{status.offAt}</b></>} />
       ) : (
-        <>
-          час на перемикання до <b>{status.until}</b>
-        </>
+        <Center cls="maybe" title="⚠️ Можливе відключення" sub={<>перемикання до <b>{status.until}</b></>} />
       );
-      break;
     case 'switch-after':
-      cls = 'maybe';
-      icon = '🔌';
-      title = 'Світло повертається';
-      big = durationText(status.inMin);
-      sub = (
-        <>
-          перемикання, світло має бути до <b>{status.until}</b>
-        </>
-      );
-      break;
+      return <Center cls="maybe" title="🔌 Повертається" big={durationText(status.inMin)} sub={<>світло має бути до <b>{status.until}</b></>} />;
   }
+}
 
-  return (
-    <section className={`card status ${cls}`} aria-live="polite">
-      <div className="status-icon" aria-hidden>
-        {icon}
-      </div>
-      <div className="status-main">
-        <div className="status-title">{title}</div>
-        {big && <div className="status-big">{big}</div>}
-        {sub && <div className="status-sub">{sub}</div>}
-      </div>
-    </section>
-  );
+function DayCenter({ slots }: { slots?: string }) {
+  if (!slots) return <Center cls="unknown" title="Завтра" sub="графік ще не опубліковано" />;
+  const h = offHours(slots);
+  const n = findBlocks(slots).filter((b) => b.hardStart !== null).length;
+  if (!h) return <Center cls="on" title="Завтра" big="0 год" sub="без відключень" />;
+  return <Center cls="off" title="Завтра" big={hoursText(h)} sub={`без світла · ${n} ${n % 10 >= 1 && n % 10 <= 4 && (n % 100 < 11 || n % 100 > 14) ? 'відключення' : 'відключень'}`} />;
 }
 
 function Legend() {
@@ -191,11 +190,11 @@ function Legend() {
       </span>
       <span>
         <i className="dot s1" />
-        відключення
+        немає
       </span>
       <span>
         <i className="dot s2" />
-        перемикання (можливе)
+        перемикання
       </span>
     </div>
   );

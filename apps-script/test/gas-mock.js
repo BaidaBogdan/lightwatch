@@ -39,7 +39,7 @@ class Range {
 }
 
 class Sheet {
-  constructor(name, data) { this.name = name; this.data = data || []; }
+  constructor(name, data) { this.name = name; this.data = data || []; this.maxRows = 1000; }
   getName() { return this.name; }
   getRange(r, c, nr = 1, nc = 1) { return new Range(this, r, c, nr, nc); }
   getLastRow() {
@@ -48,7 +48,8 @@ class Sheet {
     }
     return 0;
   }
-  getMaxRows() { return 1000; }
+  getMaxRows() { return this.maxRows; }
+  insertRowsAfter(_after, n) { this.maxRows += n; }
   getDataRange() {
     const nc = Math.max(0, ...this.data.map((r) => r.length));
     return new Range(this, 1, 1, this.getLastRow(), nc);

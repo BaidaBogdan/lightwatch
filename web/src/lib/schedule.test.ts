@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentStatus, daySummary, durationText, findBlocks, hoursText, kyivNow, offHours, type KyivNow } from './schedule';
+import { currentStatus, daySummary, durationText, findBlocks, hoursText, kyivNow, offHours, periods, type KyivNow } from './schedule';
 
 /** slots('06:00-09:30', '~05:30-06:00') — '~' = перемикання. */
 function slots(...ranges: string[]) {
@@ -63,5 +63,18 @@ describe('schedule', () => {
 
   it('немає графіка на сьогодні', () => {
     expect(currentStatus({ [N]: { slots: slots() } }, at('10:00'))).toEqual({ kind: 'unknown' });
+  });
+});
+
+describe('periods', () => {
+  it('ділить день на однорідні відрізки', () => {
+    const p = periods(slots('~05:30-06:00', '06:00-09:30'));
+    expect(p).toEqual([
+      { kind: '0', start: 0, end: 11 },
+      { kind: '2', start: 11, end: 12 },
+      { kind: '1', start: 12, end: 19 },
+      { kind: '0', start: 19, end: 48 }
+    ]);
+    expect(periods('0'.repeat(48))).toEqual([{ kind: '0', start: 0, end: 48 }]);
   });
 });

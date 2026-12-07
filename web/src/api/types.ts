@@ -29,4 +29,6 @@ export interface PushPrefs {
   tomorrow: boolean;
   grey: boolean;
   restore: boolean;
+  /** збій синхронізації з сайтом обленерго */
+  sync: boolean;
 }

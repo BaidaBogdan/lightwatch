@@ -7,11 +7,15 @@ var SCHEMA = {
   // журнал змін графіка (екран «Історія»)
   Changes: ['at', 'date', 'kind', 'before', 'after', 'summary'],
   // підписки на пуші: один рядок = один пристрій
-  PushSubs: ['endpoint', 'p256dh', 'auth', 'name', 'leads', 'changes', 'tomorrow', 'grey', 'restore', 'created_at']
+  PushSubs: ['endpoint', 'p256dh', 'auth', 'name', 'leads', 'changes', 'tomorrow', 'grey', 'restore', 'created_at', 'sync'],
+  // кожна синхронізація з сайтом обленерго (останні 7 днів)
+  SyncLog: ['at', 'ok', 'code', 'ms', 'group', 'days', 'events', 'error']
 };
 
-var NUMBER_COLUMNS = [];
-var BOOL_COLUMNS = ['changes', 'tomorrow', 'grey', 'restore'];
+var NUMBER_COLUMNS = ['code', 'ms'];
+var BOOL_COLUMNS = ['changes', 'tomorrow', 'grey', 'restore', 'sync', 'ok'];
+// скільки рядків має бути у вкладці (журнал синхронізацій: 7 днів × 288 + запас)
+var MIN_ROWS = { SyncLog: 2600 };
 
 function db() {
   return SpreadsheetApp.getActiveSpreadsheet();
@@ -102,6 +106,8 @@ function ensureSchema() {
   Object.keys(SCHEMA).forEach(function (name) {
     var cols = SCHEMA[name];
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    var need = MIN_ROWS[name] || 0;
+    if (sh.getMaxRows() < need) sh.insertRowsAfter(sh.getMaxRows(), need - sh.getMaxRows());
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
     sh.setFrozenRows(1);
     cols.forEach(function (c, i) {

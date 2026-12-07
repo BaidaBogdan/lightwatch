@@ -139,6 +139,7 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
 /* ================= LightWatch ================= */
 :root {
   --on: #cfeedd;
+  --on-ring: #7fd3a4;
   --off: #2d2a7a;
   --maybe: #b8bcc6;
   --warn: #e3a008;
@@ -146,6 +147,7 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
 @media (prefers-color-scheme: dark) {
   :root {
     --on: #1f3a2c;
+    --on-ring: #2f7d52;
     --off: #7f86ff;
     --maybe: #5a5f6c;
     --warn: #f5b82e;
@@ -222,7 +224,7 @@ fieldset.card:disabled { opacity: 0.5; }
 .outage.past { opacity: 0.45; }
 .outage.active .o-time { color: var(--off); }
 
-.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--on); flex: none; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--on-ring); flex: none; }
 .dot.s1 { background: var(--off); }
 .dot.s2 { background: var(--maybe); }
 .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; font-size: 12px; color: var(--muted); }
@@ -236,3 +238,66 @@ fieldset.card:disabled { opacity: 0.5; }
 .change-day { margin: 4px 0 0; font-weight: 650; font-size: 16px; }
 .change-summary { margin: 0 0 4px; }
 .change-row { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 8px; }
+
+/* ---------- Циферблат ---------- */
+.day-tabs { margin-bottom: 0; }
+.day-tabs button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 10px; }
+.day-tabs .tab-sub { font-size: 11px; font-weight: 500; color: var(--muted); }
+.dial-card { padding: 18px 12px 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dial { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1; }
+.dial svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.ring.k0 { stroke: var(--on-ring); }
+.ring.k1 { stroke: var(--off); }
+.ring.k2 { stroke: url(#hatch); }
+.ring-empty { stroke: var(--grid); }
+.ring-past { stroke: var(--card); opacity: 0.55; }
+.hatch-bg { fill: color-mix(in srgb, var(--maybe) 45%, var(--card)); }
+.hatch-fg { fill: var(--maybe); }
+.tick { stroke: var(--muted); stroke-width: 1; opacity: 0.35; }
+.tick.major { stroke-width: 1.6; opacity: 0.7; }
+.hour { fill: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.now-hand line { stroke: var(--text); stroke-width: 3; stroke-linecap: round; }
+.now-hand circle { fill: var(--text); stroke: var(--card); stroke-width: 3; }
+.dial-center {
+  position: absolute; inset: 23%; display: flex; align-items: center; justify-content: center; text-align: center; pointer-events: none;
+}
+.center { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.c-title { font-size: 14px; font-weight: 650; }
+.c-big { white-space: nowrap; font-size: 27px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.c-sub { font-size: 12.5px; line-height: 1.3; color: var(--text); }
+.center.on .c-title { color: var(--done); }
+.center.off .c-title { color: var(--off); }
+.center.maybe .c-title { color: var(--warn); }
+.center.unknown .c-title { color: var(--muted); }
+.dial-date { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+
+/* ---------- Розклад ---------- */
+.sched { list-style: none; margin: 0; padding: 0; }
+.sched-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.sched-row + .sched-row { border-top: 1px solid var(--border); }
+.sched-bar { align-self: stretch; width: 5px; border-radius: 3px; background: var(--on-ring); flex: none; }
+.sched-row.k1 .sched-bar { background: var(--off); }
+.sched-row.k2 .sched-bar { background: repeating-linear-gradient(135deg, var(--maybe) 0 3px, color-mix(in srgb, var(--maybe) 45%, var(--card)) 3px 6px); }
+.sched-main { flex: 1; min-width: 0; }
+.sched-time { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sched-label { font-size: 13px; color: var(--muted); margin-top: 1px; }
+.sched-row.k1 .sched-label { color: var(--off); font-weight: 600; }
+.sched-row.k2 { padding: 6px 0; }
+.sched-row.k2 .sched-time { font-size: 14px; font-weight: 500; color: var(--muted); }
+.sched-side { font-size: 13px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sched-row.past { opacity: 0.4; }
+.sched-row.current {
+  margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-radius: 12px; border-top-color: transparent;
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+.sched-row.current + .sched-row { border-top-color: transparent; }
+.now-badge { font-weight: 650; color: var(--accent); }
+.sched-progress { height: 4px; border-radius: 2px; margin-top: 7px; background: var(--grid); overflow: hidden; }
+.sched-progress span { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+
+/* перемикач (з FitnessApp) */
+.segmented { display: inline-flex; background: color-mix(in srgb, var(--border) 70%, var(--bg)); border-radius: 12px; padding: 3px; gap: 2px; }
+.segmented button { border: none; background: none; padding: 6px 12px; border-radius: 9px; font-size: 15px; color: var(--muted); }
+.segmented button.active { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.segmented.wide { display: flex; }
+.segmented.wide button { flex: 1; }

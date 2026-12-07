@@ -1,0 +1,45 @@
+import { durationText, hmOf, periods, SLOT_MIN } from '../../lib/schedule';
+
+const LABEL = { '0': 'Світло є', '1': 'Без світла', '2': 'Перемикання' } as const;
+
+/** Розклад дня списком: кожен відрізок — рядок; поточний підсвічено з прогресом. */
+export function ScheduleList({ slots, nowMin }: { slots: string; nowMin?: number }) {
+  const parts = periods(slots);
+  return (
+    <ol className="sched">
+      {parts.map((p) => {
+        const from = p.start * SLOT_MIN;
+        const to = p.end * SLOT_MIN;
+        const past = nowMin != null && to <= nowMin;
+        const current = nowMin != null && from <= nowMin && nowMin < to;
+        const progress = current ? ((nowMin! - from) / (to - from)) * 100 : 0;
+        return (
+          <li key={p.start} className={`sched-row k${p.kind}${past ? ' past' : ''}${current ? ' current' : ''}`}>
+            <span className="sched-bar" />
+            <div className="sched-main">
+              <div className="sched-time">
+                {hmOf(from)} – {hmOf(to)}
+              </div>
+              <div className="sched-label">
+                {LABEL[p.kind]}
+                {p.kind === '2' && <span className="muted"> · можливо без світла</span>}
+              </div>
+              {current && (
+                <div className="sched-progress">
+                  <span style={{ width: `${progress}%` }} />
+                </div>
+              )}
+            </div>
+            <div className="sched-side">
+              {current ? (
+                <span className="now-badge">ще {durationText(to - nowMin!)}</span>
+              ) : (
+                <span className="muted">{durationText(to - from)}</span>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

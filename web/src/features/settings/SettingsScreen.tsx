@@ -190,6 +190,12 @@ function Notifications() {
           set={(v) => set({ grey: v })}
         />
         <Toggle label="Світло має з'явитися" hint="у кінці відключення за графіком" on={draft.restore} set={(v) => set({ restore: v })} />
+        <Toggle
+          label="Збій оновлення"
+          hint="сайт обленерго не відповідає ~15 хв — графік може бути застарілим; і коли знову працює"
+          on={draft.sync}
+          set={(v) => set({ sync: v })}
+        />
       </fieldset>
 
       <fieldset className="card plain" disabled={!draft.enabled}>

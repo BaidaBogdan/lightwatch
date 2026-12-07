@@ -6,7 +6,8 @@
  *   changes  — зміни графіка (сьогодні й завтра);
  *   tomorrow — поява графіка на завтра;
  *   grey     — враховувати «час на перемикання» (попереджати від його початку, м'якший текст);
- *   restore  — «світло має з'явитися» в кінці відключення.
+ *   restore  — «світло має з'явитися» в кінці відключення;
+ *   sync     — збій синхронізації з сайтом обленерго (≈15 хв) і відновлення.
  *
  * alertTick (щохвилини) читає лише кешований STATE — без запитів до сайту обленерго.
  * Шифрування і підпис — WebPush.gs (згенерований файл).
@@ -20,7 +21,7 @@ function actionPushKey() {
   return { publicKey: vapidKeys().publicKey };
 }
 
-/** { subscription: {endpoint, keys:{p256dh, auth}}, name, leads: [хв], changes, tomorrow, grey, restore, app_url? } */
+/** { subscription: {endpoint, keys:{p256dh, auth}}, name, leads: [хв], changes, tomorrow, grey, restore, sync, app_url? } */
 function actionSubscribePush(req) {
   var sub = req.subscription || {};
   var endpoint = requireString(sub.endpoint, 'subscription.endpoint');
@@ -43,6 +44,7 @@ function actionSubscribePush(req) {
       tomorrow: req.tomorrow !== false,
       grey: req.grey === true,
       restore: req.restore === true,
+      sync: req.sync !== false,
       created_at: existing ? existing.created_at : nowIso()
     };
     replaceWhere('PushSubs', function (r) { return r.endpoint === endpoint; }, [row]);
@@ -189,7 +191,8 @@ function subPrefs(row) {
     changes: !!row.changes,
     tomorrow: !!row.tomorrow,
     grey: !!row.grey,
-    restore: !!row.restore
+    restore: !!row.restore,
+    sync: !!row.sync
   };
 }
 

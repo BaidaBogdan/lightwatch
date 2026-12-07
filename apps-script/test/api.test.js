@@ -150,20 +150,74 @@ test('нова доба: учорашній день лишається, поз�
   assert.deepEqual(Object.keys(w.api('bootstrap').data.days).sort(), ['2026-12-08', '2026-12-09']);
 });
 
-test('помилки: лічильник, один пуш після 6 поспіль, потім «знову працює»', () => {
+test('збій синхронізації: пуш після 3 невдач поспіль (лише з sync), потім «знову оновлюється»', () => {
   const w = world();
   w.subscribe('me', { changes: false, tomorrow: false });
+  w.subscribe('quiet', { sync: false });
   w.ctx.fetchAndDiff(at('10:00'));
   w.state.fail = true;
-  for (let i = 0; i < 8; i++) w.ctx.fetchAndDiff(at('10:05'));
+  for (const hm of ['10:05', '10:10']) w.ctx.fetchAndDiff(at(hm));
+  assert.deepEqual(w.inbox(), [], 'дві невдачі — ще тиша');
+  w.ctx.fetchAndDiff(at('10:15'));
+  const down = w.inbox();
+  assert.equal(down.length, 1);
+  assert.equal(down[0].to, 'me');
+  assert.equal(down[0].title, '⚠️ Графік не оновлюється');
+  assert.match(down[0].body, /HTTP 503/);
+  for (let i = 0; i < 5; i++) w.ctx.fetchAndDiff(at('10:20'));
+  assert.deepEqual(w.inbox(), [], 'не спамимо');
   const boot = w.api('bootstrap').data;
   assert.equal(boot.errorCount, 8);
   assert.equal(boot.lastError, 'HTTP 503');
   assert.equal(boot.days['2026-12-07'].slots, slots('11:00-14:30'), 'знімок не чіпаємо');
-  assert.deepEqual(w.inbox().map((m) => m.title), ['⚠️ Не вдається отримати графік']);
   w.state.fail = false;
   w.ctx.fetchAndDiff(at('10:50'));
-  assert.deepEqual(w.inbox().map((m) => m.title), ['✅ Графік знову оновлюється']);
+  const up = w.inbox();
+  assert.deepEqual(up.map((m) => `${m.to}: ${m.title}`), ['me: ✅ Графік знову оновлюється']);
+  assert.match(up[0].body, /збій тривав/);
+});
+
+test('коротка невдача (1–2 рази) — без пушів', () => {
+  const w = world();
+  w.subscribe('me');
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.state.fail = true;
+  w.ctx.fetchAndDiff(at('10:05'));
+  w.state.fail = false;
+  w.ctx.fetchAndDiff(at('10:10'));
+  assert.deepEqual(w.inbox(), []);
+});
+
+test('SyncLog: рядок на кожну синхронізацію, з кодом, днями і подіями', () => {
+  const w = world();
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30'), '2026-12-08': slots('06:00-09:00') });
+  w.ctx.fetchAndDiff(at('20:00'));
+  w.state.fail = true;
+  w.ctx.fetchAndDiff(at('20:05'));
+  const log = w.ctx.readTable('SyncLog');
+  assert.equal(log.length, 3);
+  assert.equal(log[0].ok, true);
+  assert.equal(log[0].code, 200);
+  assert.equal(log[0].group, '1.2');
+  assert.equal(log[0].days, '2026-12-07 2026-12-07T10:00:00Z');
+  assert.equal(log[1].events, 'tomorrow 2026-12-08');
+  assert.equal(log[2].ok, false);
+  assert.equal(log[2].code, 503);
+  assert.equal(log[2].error, 'HTTP 503');
+  assert.ok(w.active.getSheetByName('SyncLog').getMaxRows() >= 2600);
+});
+
+test('SyncLog: зберігаємо 7 днів', () => {
+  const w = world();
+  const rows = [];
+  const start = Date.parse('2026-11-25T00:00:00Z');
+  for (let i = 0; i < 288 * 8; i++) rows.push({ at: new Date(start + i * 300000).toISOString(), ok: true, code: 200, ms: 100, group: '1.2', days: '', events: '', error: '' });
+  w.ctx.appendRows('SyncLog', rows);
+  w.ctx.fetchAndDiff(at('10:00', '2026-12-03'));
+  const log = w.ctx.readTable('SyncLog');
+  assert.ok(log.length < 288 * 7 + 5, String(log.length));
+  assert.ok(log[0].at >= '2026-11-26T08:00:00.000Z', log[0].at);
 });
 
 test('черга будинку змінилась — оновлюємо GROUP і повідомляємо', () => {
@@ -229,7 +283,7 @@ test('підписка: валідація, оновлення налаштув�
   assert.equal(w.api('subscribePush', { subscription: dev.subscription, leads: [7] }).ok, false);
   w.api('subscribePush', { subscription: dev.subscription, name: 'Я', leads: [15, 60, 15] });
   const r = w.api('subscribePush', { subscription: dev.subscription, name: 'Я', leads: [30], grey: true, restore: true, tomorrow: false });
-  assert.deepEqual(r.data, { name: 'Я', leads: [30], changes: true, tomorrow: false, grey: true, restore: true });
+  assert.deepEqual(r.data, { name: 'Я', leads: [30], changes: true, tomorrow: false, grey: true, restore: true, sync: true });
   assert.equal(w.ctx.readTable('PushSubs').length, 1);
   assert.deepEqual(w.api('getPushPrefs', { endpoint: dev.subscription.endpoint }).data.leads, [30]);
   w.api('unsubscribePush', { endpoint: dev.subscription.endpoint });

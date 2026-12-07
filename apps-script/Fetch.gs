@@ -6,11 +6,13 @@
  *  - нова дата (зазвичай завтра) → пуш «Графік на завтра» (підписки з tomorrow);
  *  - змінились слоти відомої дати → пуш «Графік змінено» з тим, що було і стало (підписки з changes);
  *  - раз на добу перевіряє, чи не змінилась черга будинку;
- *  - після FAIL_ALERT_AFTER невдач поспіль — один пуш «не вдається отримати графік».
+ *  - кожен запуск пише рядок у SyncLog (зберігаємо SYNC_LOG_DAYS днів);
+ *  - після FAIL_ALERT_AFTER невдач поспіль — пуш «графік не оновлюється» (підписки з sync), після відновлення — «знову оновлюється».
  */
 
 var TOE_API = 'https://api-poweron.toe.com.ua/api';
-var FAIL_ALERT_AFTER = 6; // ≈ 30 хв
+var FAIL_ALERT_AFTER = 3; // ≈ 15 хв невдач поспіль
+var SYNC_LOG_DAYS = 7;
 var CHANGES_MAX = 300;
 
 function fetchTick() {
@@ -38,23 +40,23 @@ function fetchAndDiff(now) {
   }
 
   var parsed;
+  var t0 = Date.now();
   try {
     parsed = fetchGraphs(addr, today);
   } catch (e) {
     st.lastFetchAt = nowIso();
     st.errorCount = (st.errorCount || 0) + 1;
     st.lastError = e.message;
+    if (!st.failingSince) st.failingSince = st.lastFetchAt;
     saveState(st);
+    logSync({ at: st.lastFetchAt, ok: false, code: e.code || '', ms: Date.now() - t0, group: addr.group, days: '', events: '', error: e.message });
     if (st.errorCount === FAIL_ALERT_AFTER) {
-      broadcast(function () { return true; }, {
-        title: '⚠️ Не вдається отримати графік',
-        body: 'Сайт обленерго не відповідає вже ~30 хв. Остання помилка: ' + e.message,
-        tag: 'fetch-error'
-      });
+      broadcast(function (s) { return s.sync; }, syncDownPayload(st));
     }
     console.warn('графік: ' + e.message);
     return [{ kind: 'error', error: e.message }];
   }
+  var fetchMs = Date.now() - t0;
 
   var first = !st.days;
   st.days = st.days || {};
@@ -81,14 +83,28 @@ function fetchAndDiff(now) {
   Object.keys(st.days).forEach(function (d) { if (d < yesterday) delete st.days[d]; });
 
   var hadErrors = (st.errorCount || 0) >= FAIL_ALERT_AFTER;
+  var failingSince = st.failingSince;
   st.lastFetchAt = stamp;
   st.lastOkAt = stamp;
   st.errorCount = 0;
   st.lastError = '';
+  delete st.failingSince;
   saveState(st);
 
+  logSync({
+    at: stamp, ok: true, code: 200, ms: fetchMs, group: addr.group,
+    days: Object.keys(parsed).sort().map(function (d) { return d + ' ' + parsed[d].dateCreate; }).join('; '),
+    events: events.map(function (ev) { return ev.kind + (ev.date ? ' ' + ev.date : ''); }).join('; '),
+    error: ''
+  });
+
   if (hadErrors) {
-    broadcast(function () { return true; }, { title: '✅ Графік знову оновлюється', body: 'Зв\'язок із сайтом обленерго відновився.', tag: 'fetch-error' });
+    broadcast(function (s) { return s.sync; }, {
+      title: '✅ Графік знову оновлюється',
+      body: 'Зв\'язок із сайтом обленерго відновився' + (failingSince ? ' (збій тривав ' + durationText((Date.parse(stamp) - Date.parse(failingSince)) / 60000) + ')' : '') + '.',
+      tag: 'sync',
+      url: './?open=now'
+    });
   }
 
   var log = [];
@@ -164,7 +180,11 @@ function checkGroup(addr, st, today) {
 function getJson(pathAndQuery, headers) {
   var res = UrlFetchApp.fetch(TOE_API + pathAndQuery, { headers: headers, muteHttpExceptions: true, followRedirects: true });
   var code = res.getResponseCode();
-  if (code !== 200) throw new Error('HTTP ' + code);
+  if (code !== 200) {
+    var err = new Error('HTTP ' + code);
+    err.code = code;
+    throw err;
+  }
   try {
     return JSON.parse(res.getContentText());
   } catch (e) {
@@ -183,4 +203,30 @@ function debugFetch() {
   var g = fetchGraphs(addr, today);
   Object.keys(g).forEach(function (d) { Logger.log(d + ': ' + daySummary(g[d].slots) + '  [' + g[d].slots + ']'); });
   return g;
+}
+
+function syncDownPayload(st) {
+  var since = st.failingSince ? Utilities.formatDate(new Date(st.failingSince), Session.getScriptTimeZone(), 'HH:mm') : '';
+  var last = st.lastOkAt ? Utilities.formatDate(new Date(st.lastOkAt), Session.getScriptTimeZone(), 'HH:mm') : '';
+  return {
+    title: '⚠️ Графік не оновлюється',
+    body: 'Сайт обленерго не відповідає' + (since ? ' з ' + since : '') + ' (' + st.lastError + ').' +
+      (last ? ' Показуємо графік, отриманий о ' + last + ' — зміни можемо пропустити.' : ''),
+    tag: 'sync',
+    url: './?open=now'
+  };
+}
+
+/** Рядок журналу синхронізацій; старші за SYNC_LOG_DAYS — прибираємо (не частіше разу на ~добу). */
+function logSync(row) {
+  try {
+    appendRows('SyncLog', [row]);
+    var perDay = 24 * 60 / 5;
+    if (getSheet('SyncLog').getLastRow() > perDay * (SYNC_LOG_DAYS + 1)) {
+      var cutoff = new Date(Date.parse(row.at) - SYNC_LOG_DAYS * 86400000).toISOString();
+      writeTable('SyncLog', readTable('SyncLog').filter(function (r) { return r.at >= cutoff; }));
+    }
+  } catch (e) {
+    console.warn('SyncLog: ' + e.message);
+  }
 }

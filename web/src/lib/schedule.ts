@@ -194,3 +194,23 @@ export function dayLabel(date: string, today: string): string {
 export function weekdayLabel(date: string): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 }
+
+export interface Period {
+  /** '0' світло є, '1' відключення, '2' перемикання */
+  kind: '0' | '1' | '2';
+  /** слоти дня, end виключно */
+  start: number;
+  end: number;
+}
+
+/** День як послідовність однорідних відрізків (для розкладу списком і дуг циферблата). */
+export function periods(slots: string): Period[] {
+  const out: Period[] = [];
+  for (let i = 0; i < slots.length; i++) {
+    const kind = slots[i] as Period['kind'];
+    const last = out[out.length - 1];
+    if (last && last.kind === kind) last.end = i + 1;
+    else out.push({ kind, start: i, end: i + 1 });
+  }
+  return out;
+}
