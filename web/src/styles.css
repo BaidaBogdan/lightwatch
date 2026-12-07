@@ -301,3 +301,15 @@ fieldset.card:disabled { opacity: 0.5; }
 .segmented button.active { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .segmented.wide { display: flex; }
 .segmented.wide button { flex: 1; }
+
+/* ---- наступне відключення ---- */
+.next-card { display: flex; flex-direction: column; gap: 4px; border-left: 4px solid var(--off); }
+.next-card.now-off { background: color-mix(in srgb, var(--off) 10%, var(--card)); }
+.next-card.calm { border-left-color: var(--on-ring); }
+.next-kicker { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.next-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.next-main { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.next-in { font-weight: 700; color: var(--accent); white-space: nowrap; }
+.next-sub { font-size: 14px; }
+.next-rest { font-size: 14px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.sched-next { font-size: 13px; font-weight: 500; color: var(--muted); }

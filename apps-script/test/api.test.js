@@ -309,3 +309,10 @@ test('refresh: не частіше разу на хвилину', () => {
   w.api('refresh');
   assert.equal(count(), 1);
 });
+
+test('без Fetch.gs — зрозуміла помилка замість «fetchTick is not defined»', () => {
+  const g = loadGas({ props: { API_TOKEN: 't' }, skip: ['Fetch.gs'] });
+  const r = g.call({ token: 't', action: 'refresh' });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /бракує файлів: Fetch\.gs/);
+});

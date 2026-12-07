@@ -79,7 +79,7 @@ function formatDate(d, tz = 'UTC', fmt = 'yyyy-MM-dd') {
  * toe(url) → { code, body } — відповідь «сайту обленерго» (за замовчуванням фікстура);
  * pushStatus(url) → HTTP-код сервісу пушів.
  */
-function loadGas({ props: initialProps = {}, toe = defaultToe, pushStatus = () => 201 } = {}) {
+function loadGas({ props: initialProps = {}, toe = defaultToe, pushStatus = () => 201, skip = [] } = {}) {
   const active = new Spreadsheet([new Sheet('Sheet1')]);
   const props = { ...initialProps };
   let uuid = 0;
@@ -127,6 +127,7 @@ function loadGas({ props: initialProps = {}, toe = defaultToe, pushStatus = () =
   };
   vm.createContext(ctx);
   for (const f of ['Db.gs', 'Schedule.gs', 'WebPush.gs', 'Fetch.gs', 'Push.gs', 'Code.gs']) {
+    if (skip.includes(f)) continue;
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f });
   }
   const call = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).body);

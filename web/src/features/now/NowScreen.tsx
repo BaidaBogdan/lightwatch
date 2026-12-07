@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { useBootstrap, useRefresh } from '../../api/hooks';
+import type { Bootstrap } from '../../api/types';
 import { Skeleton, timeAgo } from '../../components/ui';
 import { toast } from '../../components/Toast';
-import { addDays, currentStatus, durationText, findBlocks, hoursText, kyivNow, offHours, type Status, weekdayLabel } from '../../lib/schedule';
+import { addDays, currentStatus, durationText, findBlocks, hoursText, kyivNow, offHours, type KyivNow, type Status, upcomingOutages, weekdayLabel } from '../../lib/schedule';
 import { Dial } from './Dial';
 import { ScheduleList } from './ScheduleList';
 
@@ -65,11 +66,19 @@ export function NowScreen() {
         </div>
       </header>
 
-      {b.errorCount > 0 && (
+      {b.errorCount > 0 ? (
         <div className="banner err">
           Не вдається оновити графік ({b.lastError}). Показуємо останній відомий — від {timeAgo(b.lastOkAt)}.
         </div>
+      ) : (
+        stale(b.lastFetchAt) && (
+          <div className="banner err">
+            Графік не оновлювався з {timeAgo(b.lastFetchAt)} — автооновлення на сервері не працює. Показуємо останній відомий.
+          </div>
+        )
       )}
+
+      <NextCard days={b.days} now={now} tomorrowKnown={!!b.days[tomorrow]} />
 
       <div className="segmented wide day-tabs" role="tablist">
         {(['today', 'tomorrow'] as Day[]).map((d) => {
@@ -94,7 +103,7 @@ export function NowScreen() {
       {rec ? (
         <section className="card">
           <h2>Розклад</h2>
-          <ScheduleList slots={rec.slots} nowMin={nowMin} />
+          <ScheduleList slots={rec.slots} nowMin={nowMin} nextSlots={b.days[addDays(date, 1)]?.slots} />
         </section>
       ) : (
         <section className="card">
@@ -113,6 +122,57 @@ export function NowScreen() {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Сервер мав би перевіряти сайт кожні 5 хв; понад 20 хв тиші — тригер не працює. */
+const stale = (iso: string) => !iso || Date.now() - Date.parse(iso) > 20 * 60000;
+
+/** '06:00 завтра'–'09:30 завтра' → 'завтра 06:00 – 09:30'. */
+function range(o: { from: string; to: string }) {
+  const tf = o.from.endsWith(' завтра');
+  const tt = o.to.endsWith(' завтра');
+  const strip = (t: string) => t.replace(' завтра', '');
+  if (tf && tt) return `завтра ${strip(o.from)} – ${strip(o.to)}`;
+  return `${o.from} – ${o.to}`;
+}
+
+/** Коротко: найближче відключення (або поточне) і що далі. */
+function NextCard({ days, now, tomorrowKnown }: { days: Bootstrap['days']; now: KyivNow; tomorrowKnown: boolean }) {
+  if (!days[now.date]) return null;
+  const list = upcomingOutages(days, now, 4);
+  const [first, ...rest] = list;
+  if (!first) {
+    return (
+      <section className="card next-card calm">
+        <div className="next-kicker">Наступне відключення</div>
+        <div className="next-main">Не заплановано</div>
+        <div className="next-sub muted">
+          {tomorrowKnown ? 'ні до кінця дня, ні завтра' : 'до кінця дня · графік на завтра ще не опубліковано'}
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className={`card next-card${first.current ? ' now-off' : ''}`}>
+      <div className="next-kicker">{first.current ? 'Зараз відключення' : 'Наступне відключення'}</div>
+      <div className="next-row">
+        <div className="next-main">
+          {first.current ? <>до {first.open ? 'щонайменше ' : ''}{first.to}</> : range(first)}
+        </div>
+        <div className="next-in">{first.current ? `ще ${durationText(first.leftMin)}` : `через ${durationText(first.inMin)}`}</div>
+      </div>
+      <div className="next-sub muted">
+        {first.current ? `з ${first.from}` : `триватиме ${durationText(first.durMin)}`}
+        {first.maybeFrom && ` · можливо вже з ${first.maybeFrom}`}
+      </div>
+      {rest.length > 0 && (
+        <div className="next-rest">
+          <span className="muted">Далі:</span> {rest.map(range).join(', ')}
+        </div>
+      )}
+      {!tomorrowKnown && !rest.length && <div className="next-rest muted">Графік на завтра ще не опубліковано</div>}
+    </section>
   );
 }
 

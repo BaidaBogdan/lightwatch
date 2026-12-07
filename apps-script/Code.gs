@@ -39,6 +39,7 @@ function doPost(e) {
   try {
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     checkToken(req.token);
+    checkInstall();
     var fn = ACTIONS[req.action];
     if (!fn) throw new ApiError('Невідома дія: ' + req.action);
     return json({ ok: true, data: fn(req) });
@@ -47,8 +48,33 @@ function doPost(e) {
   }
 }
 
+// Файл проєкту → функція, що в ньому визначена: якщо функції немає, файл не вставили (або вставили не той).
+var REQUIRED_FILES = {
+  'Db.gs': 'readTable',
+  'Schedule.gs': 'findBlocks',
+  'Fetch.gs': 'fetchTick',
+  'Push.gs': 'alertTick',
+  'WebPush.gs': 'WebPush'
+};
+
+/** Назви файлів, яких бракує в проєкті Apps Script. */
+function missingFiles() {
+  return Object.keys(REQUIRED_FILES).filter(function (f) {
+    try { return eval(REQUIRED_FILES[f]) === undefined; } catch (e) { return true; } // ReferenceError — немає
+  });
+}
+
+function checkInstall() {
+  var miss = missingFiles();
+  if (miss.length) {
+    throw new ApiError('У проєкті Apps Script бракує файлів: ' + miss.join(', ') +
+      '. Додай їх з репозиторію, запусти setup і розгорни нову версію.');
+  }
+}
+
 /** Запустити з редактора (і після оновлення коду): вкладки, адреса, токен, ключі, тригери, перший знімок. */
 function setup() {
+  checkInstall();
   ensureSchema();
   var props = PropertiesService.getScriptProperties();
   Object.keys(DEFAULT_ADDRESS).forEach(function (k) {

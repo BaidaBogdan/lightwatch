@@ -1,24 +1,29 @@
-import { durationText, hmOf, periods, SLOT_MIN } from '../../lib/schedule';
+import { durationText, hmOf, leadingRun, periods, SLOT_MIN } from '../../lib/schedule';
 
 const LABEL = { '0': 'Світло є', '1': 'Без світла', '2': 'Перемикання' } as const;
 
-/** Розклад дня списком: кожен відрізок — рядок; поточний підсвічено з прогресом. */
-export function ScheduleList({ slots, nowMin }: { slots: string; nowMin?: number }) {
+/**
+ * Розклад дня списком: кожен відрізок — рядок; поточний підсвічено з прогресом.
+ * nextSlots — графік наступного дня: останній відрізок, що триває після 24:00, показуємо до справжнього кінця.
+ */
+export function ScheduleList({ slots, nowMin, nextSlots }: { slots: string; nowMin?: number; nextSlots?: string }) {
   const parts = periods(slots);
   return (
     <ol className="sched">
-      {parts.map((p) => {
+      {parts.map((p, i) => {
         const from = p.start * SLOT_MIN;
-        const to = p.end * SLOT_MIN;
-        const past = nowMin != null && to <= nowMin;
-        const current = nowMin != null && from <= nowMin && nowMin < to;
+        const dayEnd = p.end * SLOT_MIN;
+        const ext = i === parts.length - 1 ? leadingRun(nextSlots, p.kind) * SLOT_MIN : 0;
+        const to = dayEnd + ext;
+        const past = nowMin != null && dayEnd <= nowMin;
+        const current = nowMin != null && from <= nowMin && nowMin < dayEnd;
         const progress = current ? ((nowMin! - from) / (to - from)) * 100 : 0;
         return (
           <li key={p.start} className={`sched-row k${p.kind}${past ? ' past' : ''}${current ? ' current' : ''}`}>
             <span className="sched-bar" />
             <div className="sched-main">
               <div className="sched-time">
-                {hmOf(from)} – {hmOf(to)}
+                {hmOf(from)} – {ext ? <>{hmOf(ext)} <span className="sched-next">завтра</span></> : hmOf(to)}
               </div>
               <div className="sched-label">
                 {LABEL[p.kind]}

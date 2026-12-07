@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentStatus, daySummary, durationText, findBlocks, hoursText, kyivNow, offHours, periods, type KyivNow } from './schedule';
+import { currentStatus, daySummary, durationText, findBlocks, hoursText, kyivNow, offHours, periods, type KyivNow , upcomingOutages } from './schedule';
 
 /** slots('06:00-09:30', '~05:30-06:00') — '~' = перемикання. */
 function slots(...ranges: string[]) {
@@ -76,5 +76,20 @@ describe('periods', () => {
       { kind: '0', start: 19, end: 48 }
     ]);
     expect(periods('0'.repeat(48))).toEqual([{ kind: '0', start: 0, end: 48 }]);
+  });
+});
+
+describe('upcomingOutages', () => {
+  const day = (...r: [number, number][]) => {
+    const a = Array(48).fill('0');
+    for (const [s, e] of r) for (let i = s; i < e; i++) a[i] = '1';
+    return a.join('');
+  };
+  it('увечері бачить відключення завтра, поточне — першим', () => {
+    const days = { '2026-12-07': { slots: day([22, 29], [46, 48]) }, '2026-12-08': { slots: day([0, 2], [12, 19]) } };
+    const now = { date: '2026-12-07', min: 23 * 60 + 39, sec: 0 };
+    const [a, b] = upcomingOutages(days, now);
+    expect(a).toMatchObject({ from: '23:00', to: '01:00 завтра', current: true });
+    expect(b).toMatchObject({ from: '06:00 завтра', to: '09:30 завтра', current: false, inMin: 381 });
   });
 });

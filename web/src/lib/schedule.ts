@@ -214,3 +214,52 @@ export function periods(slots: string): Period[] {
   }
   return out;
 }
+
+export interface Outage {
+  /** 'ГГ:ХХ' (+ ' завтра') — початок/кінець гарантованого відключення */
+  from: string;
+  to: string;
+  /** можливий початок раніше (сірі слоти перед), якщо є */
+  maybeFrom: string | null;
+  /** хвилин до початку (≤ 0 — вже триває) */
+  inMin: number;
+  /** хвилин до кінця */
+  leftMin: number;
+  durMin: number;
+  current: boolean;
+  /** кінець упирається в межу відомого графіка */
+  open: boolean;
+}
+
+/** Найближчі відключення (поточне — першим) у межах відомої шкали (сьогодні + завтра). */
+export function upcomingOutages(days: Record<string, DayRec>, now: KyivNow, limit = 3): Outage[] {
+  const tl = buildTimeline(days, now.date);
+  if (!tl) return [];
+  const nowAbs = dayDiff(tl.base, now.date) * 1440 + now.min + now.sec / 60;
+  const at = (slot: number) => pointText(tl, slot, now.date);
+  return findBlocks(tl.slots)
+    .filter((b) => b.hardStart !== null && b.hardEnd! * SLOT_MIN > nowAbs)
+    .slice(0, limit)
+    .map((b) => {
+      const s = b.hardStart! * SLOT_MIN;
+      const e = b.hardEnd! * SLOT_MIN;
+      return {
+        from: at(b.hardStart!),
+        to: at(b.hardEnd!),
+        maybeFrom: b.start < b.hardStart! && s > nowAbs ? at(b.start) : null,
+        inMin: s - nowAbs,
+        leftMin: e - nowAbs,
+        durMin: e - s,
+        current: s <= nowAbs,
+        open: b.hardEnd! >= tl.slots.length
+      };
+    });
+}
+
+/** Скільки слотів поспіль на початку дня того ж виду (для продовження відрізка через північ). */
+export function leadingRun(slots: string | undefined, kind: string): number {
+  if (!slots) return 0;
+  let n = 0;
+  while (n < slots.length && slots[n] === kind) n++;
+  return n;
+}
