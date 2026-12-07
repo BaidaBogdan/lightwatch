@@ -1,0 +1,257 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { loadGas, graphResponse, slots } = require('./gas-mock');
+
+const b64u = (buf) => Buffer.from(buf).toString('base64url');
+
+/** «Пристрій»: ключі підписки як у браузера (P-256 + 16-байтовий auth). */
+function device(endpoint = 'https://web.push.apple.com/QGuQyavXutnMH') {
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.generateKeys();
+  const auth = crypto.randomBytes(16);
+  return { ecdh, auth, subscription: { endpoint, keys: { p256dh: b64u(ecdh.getPublicKey()), auth: b64u(auth) } } };
+}
+
+/** Незалежне розшифрування RFC 8291 засобами Node (сторона браузера). */
+function decrypt(body, dev) {
+  const buf = Buffer.from(body);
+  const salt = buf.subarray(0, 16);
+  const idlen = buf[20];
+  const asPublic = buf.subarray(21, 21 + idlen);
+  const ciphertext = buf.subarray(21 + idlen);
+  const secret = dev.ecdh.computeSecret(asPublic);
+  const info = Buffer.concat([Buffer.from('WebPush: info\0'), dev.ecdh.getPublicKey(), asPublic]);
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', secret, dev.auth, info, 32));
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const d = crypto.createDecipheriv('aes-128-gcm', cek, nonce);
+  d.setAuthTag(ciphertext.subarray(-16));
+  const plain = Buffer.concat([d.update(ciphertext.subarray(0, -16)), d.final()]);
+  return JSON.parse(plain.subarray(0, -1).toString('utf8'));
+}
+
+/** Світ із керованою відповіддю «сайту»: w.graph = {...}; w.fail = true. */
+function world(opts = {}) {
+  const state = { graph: graphResponse({ '2026-12-07': slots('11:00-14:30') }), fail: false, group: '1.2' };
+  const w = loadGas({
+    toe: (url) => {
+      if (url.includes('/pw-accounts/building-names?')) return { code: 200, body: { buildingNames: [{ buildingName: '1', chergGpv: state.group }] } };
+      if (state.fail) return { code: 503, body: 'down' };
+      return { code: 200, body: state.graph };
+    },
+    ...opts
+  });
+  const token = w.ctx.setup();
+  const api = (action, params = {}) => w.call({ token, action, ...params });
+  const devices = {};
+  const subscribe = (name, prefs = {}) => {
+    const dev = device(`https://web.push.apple.com/${name}`);
+    devices[dev.subscription.endpoint] = dev;
+    const r = api('subscribePush', { subscription: dev.subscription, name, leads: [30], ...prefs });
+    assert.equal(r.ok, true, r.error);
+    return dev;
+  };
+  /** Розшифровані пуші з моменту останнього виклику: [{ to, title, body }]. */
+  let seen = 0;
+  const inbox = () => {
+    const out = w.pushes.slice(seen).map((p) => ({ to: p.url.split('/').pop(), ...decrypt(p.opts.payload.bytes, devices[p.url]) }));
+    seen = w.pushes.length;
+    return out;
+  };
+  return { ...w, api, state, subscribe, inbox };
+}
+
+const at = (hm, date = '2026-12-07') => new Date(`${date}T${hm}:00+02:00`);
+
+test('setup: токен, адреса за замовчуванням, два тригери — один раз', () => {
+  const w = world();
+  w.ctx.setup();
+  assert.deepEqual(w.triggers.map((t) => `${t.h}/${t.m}`), ['fetchTick/5', 'alertTick/1']);
+  assert.equal(w.props.GROUP, '1.2');
+  assert.equal(w.props.CITY_ID, '20988');
+  assert.equal(w.call({ token: 'bad', action: 'bootstrap' }).ok, false);
+});
+
+test('запит до API — як на сайті: черга, адреса, X-debug-key, повз кеш', () => {
+  const w = world();
+  w.ctx.fetchAndDiff(at('10:00'));
+  const f = w.fetches.find((x) => x.url.includes('/a_gpv_g?'));
+  const u = new URL(f.url);
+  assert.equal(u.searchParams.get('group'), '1.2');
+  assert.equal(u.searchParams.get('time'), '20988325651');
+  assert.equal(u.searchParams.get('after'), '2026-12-07T00:00:00+00:00');
+  assert.equal(u.searchParams.get('before'), '2026-12-08T12:00:00+00:00');
+  assert.ok(u.searchParams.get('_'));
+  assert.equal(Buffer.from(f.opts.headers['X-debug-key'], 'base64').toString(), '20988/32565/1');
+});
+
+test('перший запуск — тихо; поява графіка на завтра — пуш підпискам з tomorrow', () => {
+  const w = world();
+  w.subscribe('me');
+  w.subscribe('mom', { tomorrow: false });
+  w.ctx.fetchAndDiff(at('10:00'));
+  assert.deepEqual(w.inbox(), []);
+
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30'), '2026-12-08': slots('~05:30-06:00', '06:00-09:30', '15:30-19:00') });
+  const ev = w.ctx.fetchAndDiff(at('20:30'));
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].kind, 'tomorrow');
+  const got = w.inbox();
+  assert.equal(got.length, 1);
+  assert.equal(got[0].to, 'me');
+  assert.equal(got[0].title, '📅 Графік на завтра');
+  assert.equal(got[0].body, '06:00–09:30, 15:30–19:00 (7 год без світла)');
+
+  // те саме ще раз — нічого
+  w.ctx.fetchAndDiff(at('20:35'));
+  assert.deepEqual(w.inbox(), []);
+  assert.equal(w.ctx.readTable('Changes').length, 1);
+});
+
+test('зміна протягом дня — пуш з «було/стало», лог у Changes; лише dateCreate — тиша', () => {
+  const w = world();
+  w.subscribe('me');
+  w.subscribe('quiet', { changes: false });
+  w.ctx.fetchAndDiff(at('10:00'));
+
+  const g = graphResponse({ '2026-12-07': slots('11:00-14:30') });
+  g['hydra:member'][0].dateCreate = '2026-12-07T12:00:00Z';
+  w.state.graph = g;
+  assert.equal(w.ctx.fetchAndDiff(at('10:05')).length, 0);
+
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30', '18:00-20:00') });
+  w.ctx.fetchAndDiff(at('10:10'));
+  const got = w.inbox();
+  assert.equal(got.length, 1);
+  assert.equal(got[0].to, 'me');
+  assert.equal(got[0].title, '🔄 Графік на сьогодні змінено');
+  assert.equal(got[0].body, 'Було: 11:00–14:30. Стало: 11:00–14:30, 18:00–20:00');
+  assert.equal(got[0].url, './?open=now');
+
+  const log = w.ctx.readTable('Changes');
+  assert.equal(log.length, 1);
+  assert.equal(log[0].kind, 'changed');
+  assert.equal(log[0].before, slots('11:00-14:30'));
+
+  const boot = w.api('bootstrap').data;
+  assert.equal(boot.days['2026-12-07'].slots, slots('11:00-14:30', '18:00-20:00'));
+  assert.equal(boot.changes.length, 1);
+  assert.equal(boot.address.label, 'Струсів, вул. Скала, 1');
+});
+
+test('нова доба: учорашній день лишається, позавчорашній прибирається', () => {
+  const w = world();
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.state.graph = graphResponse({ '2026-12-08': slots('06:00-09:00') });
+  w.ctx.fetchAndDiff(at('00:05', '2026-12-08'));
+  w.state.graph = graphResponse({ '2026-12-09': slots() });
+  w.ctx.fetchAndDiff(at('00:05', '2026-12-09'));
+  assert.deepEqual(Object.keys(w.api('bootstrap').data.days).sort(), ['2026-12-08', '2026-12-09']);
+});
+
+test('помилки: лічильник, один пуш після 6 поспіль, потім «знову працює»', () => {
+  const w = world();
+  w.subscribe('me', { changes: false, tomorrow: false });
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.state.fail = true;
+  for (let i = 0; i < 8; i++) w.ctx.fetchAndDiff(at('10:05'));
+  const boot = w.api('bootstrap').data;
+  assert.equal(boot.errorCount, 8);
+  assert.equal(boot.lastError, 'HTTP 503');
+  assert.equal(boot.days['2026-12-07'].slots, slots('11:00-14:30'), 'знімок не чіпаємо');
+  assert.deepEqual(w.inbox().map((m) => m.title), ['⚠️ Не вдається отримати графік']);
+  w.state.fail = false;
+  w.ctx.fetchAndDiff(at('10:50'));
+  assert.deepEqual(w.inbox().map((m) => m.title), ['✅ Графік знову оновлюється']);
+});
+
+test('черга будинку змінилась — оновлюємо GROUP і повідомляємо', () => {
+  const w = world();
+  w.subscribe('me');
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.state.group = '2.1';
+  w.ctx.fetchAndDiff(at('10:05')); // того ж дня не перевіряємо
+  assert.equal(w.props.GROUP, '1.2');
+  w.state.graph = graphResponse({ '2026-12-08': slots() }, '2.1');
+  w.ctx.fetchAndDiff(at('00:05', '2026-12-08'));
+  assert.equal(w.props.GROUP, '2.1');
+  assert.ok(w.inbox().some((m) => m.title === '⚙️ Змінилась черга'));
+  assert.equal(new URL(w.fetches.filter((f) => f.url.includes('a_gpv_g')).pop().url).searchParams.get('group'), '2.1');
+});
+
+test('alertTick: «скоро відключення» за обраний час кожному пристрою окремо', () => {
+  const w = world();
+  w.subscribe('me', { leads: [60, 15] });
+  w.subscribe('mom', { leads: [30], grey: true });
+  w.state.graph = graphResponse({ '2026-12-07': slots('~15:00-15:30', '15:30-19:00') });
+  w.ctx.fetchAndDiff(at('10:00'));
+
+  const tick = (hm) => {
+    w.ctx.sendDueAlerts(at(hm));
+    return w.inbox().map((m) => `${m.to}: ${m.title}`);
+  };
+  assert.deepEqual(tick('14:29'), []);
+  assert.deepEqual(tick('14:30'), ['me: ⚡ Відключення через 1 год', 'mom: ⚡ Можливе відключення через 30 хв']);
+  assert.deepEqual(tick('14:31'), []);
+  assert.deepEqual(tick('15:15'), ['me: ⚡ Відключення через 15 хв']);
+  assert.deepEqual(tick('15:16'), []);
+});
+
+test('alertTick: ключі SENT короткі й старі прибираються', () => {
+  const w = world();
+  w.subscribe('me', { leads: [30] });
+  w.state.graph = graphResponse({ '2026-12-07': slots('15:30-19:00') });
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.ctx.sendDueAlerts(at('15:00'));
+  const sent = JSON.parse(w.props.SENT);
+  assert.equal(Object.keys(sent).length, 1);
+  assert.ok(Object.keys(sent)[0].length < 50, Object.keys(sent)[0]);
+  w.state.graph = graphResponse({ '2026-12-10': slots('15:30-19:00') });
+  w.ctx.fetchAndDiff(at('10:00', '2026-12-10'));
+  w.ctx.sendDueAlerts(at('15:00', '2026-12-10'));
+  assert.deepEqual(Object.values(JSON.parse(w.props.SENT)), ['2026-12-10']);
+});
+
+test('видалена на пристрої підписка (410) прибирається', () => {
+  const w = world({ pushStatus: () => 410 });
+  w.subscribe('me');
+  w.state.graph = graphResponse({ '2026-12-07': slots('15:30-19:00') });
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.ctx.sendDueAlerts(at('15:00'));
+  assert.equal(w.ctx.readTable('PushSubs').length, 0);
+});
+
+test('підписка: валідація, оновлення налаштувань, getPushPrefs, відписка', () => {
+  const w = world();
+  const dev = device();
+  assert.equal(w.api('subscribePush', { subscription: { endpoint: 'http://x' } }).ok, false);
+  assert.equal(w.api('subscribePush', { subscription: dev.subscription, leads: [7] }).ok, false);
+  w.api('subscribePush', { subscription: dev.subscription, name: 'Я', leads: [15, 60, 15] });
+  const r = w.api('subscribePush', { subscription: dev.subscription, name: 'Я', leads: [30], grey: true, restore: true, tomorrow: false });
+  assert.deepEqual(r.data, { name: 'Я', leads: [30], changes: true, tomorrow: false, grey: true, restore: true });
+  assert.equal(w.ctx.readTable('PushSubs').length, 1);
+  assert.deepEqual(w.api('getPushPrefs', { endpoint: dev.subscription.endpoint }).data.leads, [30]);
+  w.api('unsubscribePush', { endpoint: dev.subscription.endpoint });
+  assert.equal(w.api('getPushPrefs', { endpoint: dev.subscription.endpoint }).data, null);
+  assert.equal(w.api('testPush', { endpoint: dev.subscription.endpoint }).ok, false);
+});
+
+test('тестовий пуш: шифрування сумісне зі стандартом, текст про поточний стан', () => {
+  const w = world();
+  const dev = w.subscribe('me');
+  w.ctx.fetchAndDiff(new Date());
+  const r = w.api('testPush', { endpoint: dev.subscription.endpoint });
+  assert.equal(r.ok, true, r.error);
+  const [m] = w.inbox();
+  assert.equal(m.title, 'Тест LightWatch 💡');
+  assert.ok(m.body.length > 5);
+});
+
+test('refresh: не частіше разу на хвилину', () => {
+  const w = world();
+  const count = () => w.fetches.filter((f) => f.url.includes('a_gpv_g')).length;
+  w.api('refresh');
+  w.api('refresh');
+  assert.equal(count(), 1);
+});

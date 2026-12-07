@@ -1,0 +1,16 @@
+{
+  "name": "lightwatch",
+  "private": true,
+  "scripts": {
+    "test": "node --test apps-script/test/*.test.js && npm --prefix web test",
+    "mock-api": "node apps-script/dev-server.js",
+    "dev": "npm --prefix web run dev",
+    "build:push": "esbuild apps-script/push/webpush.js --bundle --minify --format=iife --global-name=WebPush --target=es2020 --legal-comments=none --banner:js=\"// ЗГЕНЕРОВАНО з apps-script/push/webpush.js (npm run build:push). Не редагувати вручну. Бібліотеки: @noble/curves, @noble/hashes, @noble/ciphers (MIT, Paul Miller).\" --outfile=apps-script/WebPush.gs"
+  },
+  "devDependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.5.0",
+    "esbuild": "^0.28.2"
+  }
+}
