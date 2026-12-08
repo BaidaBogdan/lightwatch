@@ -16,7 +16,7 @@ import {
   type Status,
   weekdayLabel
 } from '../../lib/schedule';
-import { Timeline } from './Timeline';
+import { HourGrid } from './HourGrid';
 
 /** Поточний київський час, оновлюється кожні 10 с і при поверненні в апку. */
 function useNow() {
@@ -243,7 +243,7 @@ function DayCard({ title, date, rec, nowMin }: { title: string; date: string; re
   return (
     <section className="card day">
       {head}
-      <Timeline slots={rec.slots} nowMin={nowMin} />
+      <HourGrid slots={rec.slots} nowMin={nowMin} />
       {list.length === 0 ? (
         <p className="day-empty">✅ Відключень немає</p>
       ) : (
