@@ -217,7 +217,10 @@ function rows(slots: string, nowMin?: number): Row[] {
       else if (!nextMarked) state = 'next';
       if (state === 'now' || state === 'next') nextMarked = true;
     }
-    return { key: b.start, range: `${hmOf(s)} – ${hmOf(e)}`, note: soft ? 'можливе відключення' : undefined, dur: durationText(e - s), state, soft };
+    // сіра зона довкола: показуємо повний проміжок разом із нею
+    const hasGrey = !soft && (b.start < b.hardStart! || b.end > b.hardEnd!);
+    const note = soft ? 'сіра зона · можливе відключення' : hasGrey ? `із сірою зоною ${hmOf(b.start * SLOT_MIN)} – ${hmOf(b.end * SLOT_MIN)}` : undefined;
+    return { key: b.start, range: `${hmOf(s)} – ${hmOf(e)}`, note, dur: durationText(e - s), state, soft };
   });
 }
 
@@ -253,7 +256,11 @@ function DayCard({ title, date, rec, nowMin }: { title: string; date: string; re
               <li key={r.key} className={`outage ${r.state}${r.soft ? ' soft' : ''}`}>
                 <div className="o-main">
                   <span className="o-range">{r.range}</span>
-                  {r.note && <span className="o-note">{r.note}</span>}
+                  {r.note && (
+                    <span className="o-note">
+                      <i className="dot s2" /> {r.note}
+                    </span>
+                  )}
                 </div>
                 <span className="o-side">{r.state === 'now' ? 'зараз' : r.state === 'past' ? 'минуло' : r.dur}</span>
               </li>
@@ -261,7 +268,7 @@ function DayCard({ title, date, rec, nowMin }: { title: string; date: string; re
           </ul>
           {/[2]/.test(rec.slots) && (
             <p className="day-foot">
-              <i className="dot s2" /> Сірим на смузі — час на перемикання: світло можуть вимкнути трохи раніше або увімкнути трохи пізніше.
+              <i className="dot s2" /> Сіра зона — час на перемикання: світло можуть вимкнути трохи раніше або увімкнути трохи пізніше.
             </p>
           )}
         </>
