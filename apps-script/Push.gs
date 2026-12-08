@@ -144,14 +144,17 @@ function sendChangePushes(events, oldDays, newDays, k) {
     var u = r.changes || sub.leads.length ? urgentChange(oldDays, newDays, sub, k) : null;
     var out = [];
     if (u) {
-      var same = events.filter(function (ev) { return ev.date === u.date && ev.kind !== 'tomorrow'; })[0];
-      var body = u.body + (same && same.kind === 'changed' ? '. ' + changeSummary(same.before, same.after) : '');
+      var day = newDays[u.end.date];
+      var later = day ? laterText(day.slots, Number(u.end.hm.slice(0, 2)) * 60 + Number(u.end.hm.slice(3))) : '';
+      var body = u.body + (later ? '. Далі: ' + later : '');
       out.push({ title: u.title, body: body, tag: 'graph-' + u.date, url: './?open=now' });
       u.keys.forEach(function (key) { sent[key] = today; });
     }
     events.forEach(function (ev) {
       if (u && ev.date === u.date && ev.kind !== 'tomorrow') return; // уже в терміновому пуші
-      if (r[ev.kind === 'tomorrow' ? 'tomorrow' : 'changes']) out.push(eventPayload(ev, today));
+      if (!r[ev.kind === 'tomorrow' ? 'tomorrow' : 'changes']) return;
+      var p = eventPayload(ev, k);
+      if (p) out.push(p);
     });
     out.forEach(function (p) {
       if (gone[r.endpoint]) return;

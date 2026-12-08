@@ -110,7 +110,7 @@ function fetchAndDiff(now) {
 
   var graphEvents = events.filter(function (ev) { return ev.kind !== 'group'; });
   var log = graphEvents.map(function (ev) {
-    return { at: stamp, date: ev.date, kind: ev.kind, before: ev.before, after: ev.after, summary: eventPayload(ev, today).body };
+    return { at: stamp, date: ev.date, kind: ev.kind, before: ev.before, after: ev.after, summary: ev.kind === 'changed' ? changeSummary(ev.before, ev.after) : eventPayload(ev, k).body };
   });
   if (graphEvents.length) sendChangePushes(graphEvents, oldDays, st.days, k);
   if (log.length) {
@@ -122,13 +122,17 @@ function fetchAndDiff(now) {
   return events;
 }
 
-function eventPayload(ev, today) {
+/** Пуш про подію графіка; k — поточний київський момент. null — нема про що писати (змінилось лише минуле). */
+function eventPayload(ev, k) {
+  var today = k.date;
   var dayWord = ev.date === today ? 'сьогодні' : ev.date === addDays(today, 1) ? 'завтра' : ev.date;
   var summary = daySummary(ev.after);
   var hours = offHours(ev.after);
   var withHours = summary + (hours ? ' (' + hoursText(hours) + ' без світла)' : '');
   if (ev.kind === 'changed') {
-    return { title: '🔄 Графік на ' + dayWord + ' змінено', body: changeSummary(ev.before, ev.after), tag: 'graph-' + ev.date, url: './?open=now' };
+    var body = aheadSummary(ev.before, ev.after, ev.date === today ? k.min : null);
+    if (body === null) return null;
+    return { title: '🔄 Графік на ' + dayWord + ' змінено', body: body, tag: 'graph-' + ev.date, url: './?open=now' };
   }
   return { title: '📅 Графік на ' + dayWord, body: hours || summary !== 'без відключень' ? withHours : 'Відключень не заплановано', tag: 'graph-' + ev.date, url: './?open=now' };
 }

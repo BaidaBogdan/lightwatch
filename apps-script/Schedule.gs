@@ -118,12 +118,42 @@ function offHours(slots) {
   return n / 2;
 }
 
-/** Опис зміни графіка дня. */
+/** Опис зміни графіка дня (для історії): що було і що стало. */
 function changeSummary(before, after) {
   var was = daySummary(before);
   var now = daySummary(after);
   if (was === now) return 'Змінились вікна перемикання. Графік: ' + now;
   return 'Було: ' + was + '. Стало: ' + now;
+}
+
+/** Відрізки, що починаються не раніше fromMin: '18:00–20:00, 22:00–24:00' або ''. */
+function laterText(slots, fromMin) {
+  return findBlocks(slots).filter(function (b) {
+    return (b.hardStart === null ? b.start : b.hardStart) * SLOT_MIN >= fromMin;
+  }).map(blockText).join(', ');
+}
+
+/**
+ * Опис зміни для пуша — лише теперішнє і майбутнє (минуле нікого не цікавить).
+ * fromMin — поточна хвилина для сьогоднішнього дня, null — для майбутнього дня (весь день).
+ * Повертає null, якщо від fromMin нічого не змінилось.
+ */
+function aheadSummary(before, after, fromMin) {
+  var from = fromMin === null ? 0 : Math.floor(fromMin / SLOT_MIN);
+  if (before && before.slice(from) === after.slice(from)) return null;
+  if (fromMin === null) {
+    var all = daySummary(after);
+    return all === 'без відключень' ? 'Відключень не заплановано' : 'Тепер: ' + all;
+  }
+  var parts = [];
+  var cur = findBlocks(after).filter(function (b) {
+    return b.hardStart !== null && b.hardStart <= from && b.hardEnd > from;
+  })[0];
+  if (cur) parts.push('Зараз світла немає — до ' + hmOf(cur.hardEnd * SLOT_MIN));
+  var later = laterText(after, (from + 1) * SLOT_MIN);
+  if (later) parts.push((cur ? 'Далі: ' : 'Наступні відключення: ') + later);
+  else parts.push(cur ? 'Більше відключень сьогодні немає' : 'Відключень до кінця дня немає');
+  return parts.join('. ');
 }
 
 /** '1 год 30 хв', '45 хв', '2 год'. */
@@ -258,7 +288,8 @@ function urgentChange(oldDays, newDays, sub, now) {
       kind: 'off',
       date: startP.date,
       title: '⚡ Графік змінено — світла вже немає',
-      body: 'За новим графіком без світла ' + endText + ' (відключення ' + range + ')',
+      body: 'За новим графіком без світла ' + endText,
+      end: endP,
       keys: []
     };
   }
@@ -283,6 +314,7 @@ function urgentChange(oldDays, newDays, sub, now) {
     date: startP.date,
     title: '⚡ Графік змінено — відключення через ' + durationText(inMin),
     body: 'За новим графіком без світла ' + range,
+    end: endP,
     keys: keys
   };
 }

@@ -152,3 +152,26 @@ test('dueAlerts: «світло має з\'явитися» лише з restore,
 test('dueAlerts: на сьогодні графіка немає → нічого', () => {
   assert.equal(run({ '2026-12-08': { slots: slots('10:00-12:00') } }, [sub()], at('09:30')).length, 0);
 });
+
+test('aheadSummary: лише теперішнє і майбутнє', () => {
+  const before = slots('06:00-09:30', '15:30-19:00');
+  // змінилось лише минуле — пушу немає
+  assert.equal(ctx.aheadSummary(before, slots('07:00-09:30', '15:30-19:00'), 12 * 60), null);
+  // зараз 16:10 — посеред відключення, далі ще одне
+  assert.equal(
+    ctx.aheadSummary(before, slots('06:00-09:30', '15:30-18:00', '21:00-23:00'), 16 * 60 + 10),
+    'Зараз світла немає — до 18:00. Далі: 21:00–23:00'
+  );
+  assert.equal(
+    ctx.aheadSummary(before, slots('06:00-09:30', '15:30-17:00'), 16 * 60),
+    'Зараз світла немає — до 17:00. Більше відключень сьогодні немає'
+  );
+  assert.equal(ctx.aheadSummary(before, slots('06:00-09:30'), 12 * 60), 'Відключень до кінця дня немає');
+  assert.equal(
+    ctx.aheadSummary(before, slots('06:00-09:30', '~13:30-14:00', '14:00-16:00'), 12 * 60),
+    'Наступні відключення: 14:00–16:00'
+  );
+  // інший день — весь день
+  assert.equal(ctx.aheadSummary(before, slots('10:00-12:00'), null), 'Тепер: 10:00–12:00');
+  assert.equal(ctx.aheadSummary(before, slots(), null), 'Відключень не заплановано');
+});

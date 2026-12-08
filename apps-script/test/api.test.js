@@ -126,7 +126,7 @@ test('зміна протягом дня — пуш з «було/стало», 
   assert.equal(got.length, 1);
   assert.equal(got[0].to, 'me');
   assert.equal(got[0].title, '🔄 Графік на сьогодні змінено');
-  assert.equal(got[0].body, 'Було: 11:00–14:30. Стало: 11:00–14:30, 18:00–20:00');
+  assert.equal(got[0].body, 'Наступні відключення: 11:00–14:30, 18:00–20:00');
   assert.equal(got[0].url, './?open=now');
 
   const log = w.ctx.readTable('Changes');
@@ -327,7 +327,7 @@ test('зміна графіка: відключення вже почалось 
   w.ctx.fetchAndDiff(at('16:20'));
   const msgs = w.inbox();
   assert.deepEqual(msgs.map((m) => `${m.to}: ${m.title}`), ['me: ⚡ Графік змінено — світла вже немає']);
-  assert.match(msgs[0].body, /без світла до 18:00 \(відключення 16:00–18:00\)\. Було: 11:00–14:30\. Стало: 11:00–14:30, 16:00–18:00/);
+  assert.equal(msgs[0].body, 'За новим графіком без світла до 18:00');
   // попередження «скоро» вже не прийде (початок у минулому)
   w.ctx.sendDueAlerts(at('16:21'));
   assert.equal(w.inbox().length, 0);
@@ -364,4 +364,27 @@ test('зміна графіка: відключення далеко або вж
   assert.deepEqual(w.inbox().map((m) => m.title), ['🔄 Графік на сьогодні змінено']);
   w.ctx.sendDueAlerts(at('17:30'));
   assert.deepEqual(w.inbox().map((m) => m.title), ['⚡ Відключення через 30 хв']);
+});
+
+test('зміна графіка лише в минулому — без пуша, але в історії', () => {
+  const w = world();
+  w.subscribe('me');
+  w.ctx.fetchAndDiff(at('09:00'));
+  w.inbox();
+  w.state.graph = graphResponse({ '2026-12-07': slots('10:00-14:30') });
+  w.ctx.fetchAndDiff(at('15:00'));
+  assert.deepEqual(w.inbox(), []);
+  const log = w.ctx.readTable('Changes');
+  assert.equal(log.at(-1).summary.startsWith('Було:'), true);
+});
+
+test('термінова зміна: у тексті немає минулого, лише далі', () => {
+  const w = world();
+  w.subscribe('me', { leads: [30] });
+  w.ctx.fetchAndDiff(at('11:00'));
+  w.inbox();
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30', '16:00-18:00', '21:00-22:00') });
+  w.ctx.fetchAndDiff(at('16:20'));
+  const [m] = w.inbox();
+  assert.equal(m.body, 'За новим графіком без світла до 18:00. Далі: 21:00–22:00');
 });
