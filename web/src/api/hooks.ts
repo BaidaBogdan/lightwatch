@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext } from 'react';
-import { call, type Config, loadSnapshot, saveSnapshot } from './client';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { call, type Config, loadSnapshot, saveSnapshot, snapshotAt } from './client';
 import type { Bootstrap } from './types';
 
 export const ConfigContext = createContext<{ cfg: Config; logout: () => void } | null>(null);
@@ -24,7 +24,7 @@ export function useBootstrap() {
       return b;
     },
     initialData: loadSnapshot,
-    initialDataUpdatedAt: 0,
+    initialDataUpdatedAt: snapshotAt,
     refetchInterval: 5 * 60 * 1000
   });
 }
@@ -39,4 +39,35 @@ export function useRefresh() {
     qc.setQueryData(BOOT_KEY, b);
     return b;
   };
+}
+
+const STALE_MS = 60_000;
+const WAIT_MS = 10_000;
+
+/**
+ * Чи можна показувати дані, чи ще чекаємо свіжих.
+ * При відкритті апки й поверненні в неї: якщо дані старші за хвилину — 'loading', поки не прийдуть нові
+ * (або 10 с / помилка — тоді 'old': показуємо збережене з позначкою). Фонові оновлення екран не блокують.
+ */
+export function useFreshness(dataUpdatedAt: number, errorUpdatedAt: number): 'ready' | 'loading' | 'old' {
+  const [resumedAt, setResumedAt] = useState(() => Date.now());
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        setResumedAt(Date.now());
+        setTimedOut(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+  const waiting = dataUpdatedAt < resumedAt - STALE_MS;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setTimedOut(true), WAIT_MS);
+    return () => clearTimeout(t);
+  }, [waiting, resumedAt]);
+  if (!waiting) return 'ready';
+  return errorUpdatedAt >= resumedAt || timedOut ? 'old' : 'loading';
 }

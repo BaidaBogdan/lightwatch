@@ -1,4 +1,4 @@
-import { useBootstrap } from '../../api/hooks';
+import { useBootstrap, useFreshness } from '../../api/hooks';
 import type { ChangeRec } from '../../api/types';
 import { Skeleton, timeAgo } from '../../components/ui';
 import { dayLabel, kyivNow } from '../../lib/schedule';
@@ -12,7 +12,8 @@ const KIND: Record<ChangeRec['kind'], string> = {
 
 export function HistoryScreen() {
   const q = useBootstrap();
-  if (!q.data) return <Skeleton blocks={[56, 120, 120]} />;
+  const fresh = useFreshness(q.dataUpdatedAt, q.errorUpdatedAt);
+  if (!q.data || fresh === 'loading') return <Skeleton blocks={[56, 120, 120]} />;
   const today = kyivNow().date;
   const list = q.data.changes;
 

@@ -36,6 +36,12 @@ export function loadSnapshot(): Bootstrap | undefined {
 
 export function saveSnapshot(b: Bootstrap) {
   localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(b));
+  localStorage.setItem(SNAPSHOT_KEY + '.at', String(Date.now()));
+}
+
+/** Коли збережено знімок (мс), 0 — невідомо. */
+export function snapshotAt(): number {
+  return Number(localStorage.getItem(SNAPSHOT_KEY + '.at')) || 0;
 }
 
 export class ApiError extends Error {}

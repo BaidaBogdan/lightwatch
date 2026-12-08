@@ -371,3 +371,7 @@ fieldset.card:disabled { opacity: 0.5; }
 .hcell.split .hnum { position: relative; padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, var(--card) 85%, transparent); }
 .hcell.past { opacity: 0.35; }
 .hcell.now { outline: 2.5px solid var(--text); outline-offset: 1px; }
+
+.loading-note { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 12px; }
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

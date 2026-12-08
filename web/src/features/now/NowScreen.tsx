@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useBootstrap, useRefresh } from '../../api/hooks';
-import { Skeleton, timeAgo } from '../../components/ui';
+import { useBootstrap, useFreshness, useRefresh } from '../../api/hooks';
+import { timeAgo } from '../../components/ui';
 import { toast } from '../../components/Toast';
 import {
   addDays,
@@ -41,11 +41,13 @@ export function NowScreen() {
   const refresh = useRefresh();
   const now = useNow();
   const [busy, setBusy] = useState(false);
+  const fresh = useFreshness(q.dataUpdatedAt, q.errorUpdatedAt);
   const b = q.data;
 
   if (!b) {
-    return q.error ? <p className="error pad center">{(q.error as Error).message}</p> : <Skeleton blocks={[56, 150, 220, 160]} />;
+    return q.error ? <p className="error pad center">{(q.error as Error).message}</p> : <Loading />;
   }
+  if (fresh === 'loading') return <Loading />;
 
   const today = now.date;
   const tomorrow = addDays(today, 1);
@@ -74,6 +76,12 @@ export function NowScreen() {
         </div>
       </header>
 
+      {fresh === 'old' && (
+        <div className="banner err">
+          Не вдалося отримати свіжі дані — показуємо збережені від {timeAgo(new Date(q.dataUpdatedAt).toISOString())}.
+        </div>
+      )}
+
       {b.errorCount > 0 ? (
         <div className="banner err">
           Не вдається оновити графік ({b.lastError}). Показуємо останній відомий — від {timeAgo(b.lastOkAt)}.
@@ -97,6 +105,19 @@ export function NowScreen() {
           {busy ? 'Оновлюю…' : 'Оновити'}
         </button>
       </div>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="screen" aria-busy="true">
+      <p className="loading-note small muted">
+        <span className="spinner" aria-hidden /> Оновлюю графік…
+      </p>
+      {[150, 220, 160].map((h, i) => (
+        <div key={i} className="skeleton" style={{ height: h }} />
+      ))}
     </div>
   );
 }
