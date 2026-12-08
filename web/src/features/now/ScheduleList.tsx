@@ -2,6 +2,13 @@ import { durationText, hmOf, leadingRun, periods, SLOT_MIN } from '../../lib/sch
 
 const LABEL = { '0': 'Світло є', '1': 'Без світла', '2': 'Перемикання' } as const;
 
+/** Сірі півгодини: між відключенням і світлом — це вмикання, перед відключенням — можуть вимкнути раніше. */
+function greyNote(prev?: string, next?: string) {
+  if (prev === '1') return 'світло можуть увімкнути будь-коли';
+  if (next === '1') return 'можуть вимкнути раніше';
+  return 'можливо без світла';
+}
+
 /**
  * Розклад дня списком: кожен відрізок — рядок; поточний підсвічено з прогресом.
  * nextSlots — графік наступного дня: останній відрізок, що триває після 24:00, показуємо до справжнього кінця.
@@ -27,7 +34,7 @@ export function ScheduleList({ slots, nowMin, nextSlots }: { slots: string; nowM
               </div>
               <div className="sched-label">
                 {LABEL[p.kind]}
-                {p.kind === '2' && <span className="muted"> · можливо без світла</span>}
+                {p.kind === '2' && <span className="muted"> · {greyNote(parts[i - 1]?.kind, parts[i + 1]?.kind)}</span>}
               </div>
               {current && (
                 <div className="sched-progress">

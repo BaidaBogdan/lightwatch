@@ -229,7 +229,14 @@ function StatusCenter({ status }: { status: Status }) {
         <Center cls="maybe" title="⚠️ Можливе відключення" sub={<>перемикання до <b>{status.until}</b></>} />
       );
     case 'switch-after':
-      return <Center cls="maybe" title="🔌 Повертається" big={durationText(status.inMin)} sub={<>світло має бути до <b>{status.until}</b></>} />;
+      return (
+        <Center
+          cls="maybe"
+          title="🔌 Вмикають світло"
+          big={status.open ? null : durationText(status.inMin)}
+          sub={<>відключення закінчилось, увімкнуть {status.open ? 'найпізніше' : 'не пізніше'} <b>{status.until}</b></>}
+        />
+      );
   }
 }
 
