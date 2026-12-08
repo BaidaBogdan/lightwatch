@@ -313,3 +313,41 @@ fieldset.card:disabled { opacity: 0.5; }
 .next-sub { font-size: 14px; }
 .next-rest { font-size: 14px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .sched-next { font-size: 13px; font-weight: 500; color: var(--muted); }
+
+/* ---- простий екран «Світло»: головна картка ---- */
+.hero {
+  border-radius: var(--radius); padding: 18px 18px 16px; border: 1px solid transparent;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.hero.on { background: color-mix(in srgb, var(--on-ring) 22%, var(--card)); border-color: color-mix(in srgb, var(--on-ring) 50%, var(--border)); }
+.hero.off { background: color-mix(in srgb, var(--off) 14%, var(--card)); border-color: color-mix(in srgb, var(--off) 45%, var(--border)); }
+.hero.maybe { background: color-mix(in srgb, var(--warn) 16%, var(--card)); border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); }
+.hero.unknown { background: var(--card); border-color: var(--border); }
+.hero-top { display: flex; align-items: center; gap: 10px; }
+.hero-icon { font-size: 30px; line-height: 1; }
+.hero-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.hero-line { font-size: 19px; font-weight: 600; margin-top: 6px; }
+.hero-count { font-size: 15px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hero-note { font-size: 14px; color: var(--muted); margin-top: 6px; }
+
+/* ---- картка дня ---- */
+.card.day .day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.card.day .tl-bar { height: 22px; border-radius: 7px; }
+.day-sum { margin: 12px 0 4px; font-size: 14px; color: var(--muted); }
+.day-sum b { color: var(--text); }
+.day-empty { margin: 12px 0 0; font-weight: 600; }
+.outages { list-style: none; margin: 0; padding: 0; }
+.outage { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.outage:first-child { border-top: none; }
+.o-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.o-range { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.o-range::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--off); margin-right: 8px; vertical-align: 2px; }
+.outage.soft .o-range::before { background: var(--maybe); }
+.outage.soft .o-range { font-weight: 600; color: var(--muted); }
+.o-note { font-size: 13px; color: var(--muted); padding-left: 18px; }
+.o-side { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.outage.past { opacity: 0.45; }
+.outage.now .o-side { color: var(--off); font-weight: 700; }
+.outage.next .o-side { color: var(--text); font-weight: 600; }
+.day-foot { margin: 8px 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); line-height: 1.4; }
+.day-foot .dot { vertical-align: -1px; margin-right: 4px; }
