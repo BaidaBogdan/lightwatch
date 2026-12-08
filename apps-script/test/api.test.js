@@ -283,7 +283,7 @@ test('підписка: валідація, оновлення налаштув�
   assert.equal(w.api('subscribePush', { subscription: dev.subscription, leads: [7] }).ok, false);
   w.api('subscribePush', { subscription: dev.subscription, name: 'Я', leads: [15, 60, 15] });
   const r = w.api('subscribePush', { subscription: dev.subscription, name: 'Я', leads: [30], grey: true, restore: true, tomorrow: false });
-  assert.deepEqual(r.data, { name: 'Я', leads: [30], changes: true, tomorrow: false, grey: true, restore: true, sync: true });
+  assert.deepEqual(r.data, { name: 'Я', leads: [30], changes: true, tomorrow: false, grey: true, restore: true, sync: true, quiet: '00:00-07:00' });
   assert.equal(w.ctx.readTable('PushSubs').length, 1);
   assert.deepEqual(w.api('getPushPrefs', { endpoint: dev.subscription.endpoint }).data.leads, [30]);
   w.api('unsubscribePush', { endpoint: dev.subscription.endpoint });
@@ -387,4 +387,54 @@ test('термінова зміна: у тексті немає минулого
   w.ctx.fetchAndDiff(at('16:20'));
   const [m] = w.inbox();
   assert.equal(m.body, 'За новим графіком без світла до 18:00. Було: без відключень. Стало: зараз–18:00, 21:00–22:00');
+});
+
+test('тихі години: за замовчуванням 00:00–07:00, налаштовуються і вимикаються', () => {
+  const w = world();
+  const dev = w.subscribe('me');
+  const prefs = (extra = {}) => w.api('subscribePush', { subscription: dev.subscription, name: 'me', leads: [30], ...extra });
+  assert.equal(w.api('getPushPrefs', { endpoint: dev.subscription.endpoint }).data.quiet, '00:00-07:00');
+  assert.equal(prefs({ quiet: '23:00-08:30' }).data.quiet, '23:00-08:30');
+  assert.equal(prefs().data.quiet, '23:00-08:30'); // старий клієнт без поля — не скидає
+  assert.equal(prefs({ quiet: '' }).data.quiet, '');
+  assert.equal(prefs({ quiet: '07:00-07:00' }).ok, false);
+  assert.equal(prefs({ quiet: '7-8' }).ok, false);
+});
+
+test('тихі години: нічне попередження не приходить; про ранкове — підсумок о 07:00', () => {
+  const w = world();
+  w.subscribe('me', { leads: [30] });
+  w.subscribe('owl', { leads: [30], quiet: '' });
+  w.state.graph = graphResponse({ '2026-12-07': slots('03:00-05:00', '07:00-09:00', '18:00-20:00') });
+  w.ctx.fetchAndDiff(at('00:05'));
+  w.inbox();
+  for (const hm of ['02:30', '02:31', '06:30', '06:31']) w.ctx.sendDueAlerts(at(hm));
+  assert.deepEqual(w.inbox().map((m) => `${m.to}: ${m.title}`), ['owl: ⚡ Відключення через 30 хв', 'owl: ⚡ Відключення через 30 хв']);
+  w.ctx.sendDueAlerts(at('07:00'));
+  assert.deepEqual(w.inbox().map((m) => `${m.to}: ${m.title} — ${m.body}`), ['me: 🌅 Графік на сьогодні — Відключення далі: зараз–09:00, 18:00–20:00']);
+  w.ctx.sendDueAlerts(at('07:01'));
+  assert.deepEqual(w.inbox(), []);
+});
+
+test('тихі години: вночі змінився графік — пуш зранку, а не вночі', () => {
+  const w = world();
+  w.subscribe('me', { leads: [] });
+  w.ctx.fetchAndDiff(at('00:05'));
+  w.inbox();
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30', '16:00-18:00') });
+  w.ctx.fetchAndDiff(at('03:00'));
+  w.ctx.sendDueAlerts(at('06:59'));
+  assert.deepEqual(w.inbox(), []);
+  w.ctx.sendDueAlerts(at('07:00'));
+  assert.deepEqual(w.inbox().map((m) => m.body), ['Відключення далі: 11:00–14:30, 16:00–18:00']);
+});
+
+test('тихі години: нічне відключення без ранкового — підсумку немає', () => {
+  const w = world();
+  w.subscribe('me', { leads: [30] });
+  w.state.graph = graphResponse({ '2026-12-07': slots('03:00-05:00') });
+  w.ctx.fetchAndDiff(at('00:05'));
+  w.inbox();
+  for (const hm of ['02:30', '07:00', '07:01']) w.ctx.sendDueAlerts(at(hm));
+  assert.deepEqual(w.inbox(), []);
 });

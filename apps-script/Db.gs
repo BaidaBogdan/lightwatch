@@ -7,7 +7,7 @@ var SCHEMA = {
   // журнал змін графіка (екран «Історія»)
   Changes: ['at', 'date', 'kind', 'before', 'after', 'summary'],
   // підписки на пуші: один рядок = один пристрій
-  PushSubs: ['endpoint', 'p256dh', 'auth', 'name', 'leads', 'changes', 'tomorrow', 'grey', 'restore', 'created_at', 'sync'],
+  PushSubs: ['endpoint', 'p256dh', 'auth', 'name', 'leads', 'changes', 'tomorrow', 'grey', 'restore', 'created_at', 'sync', 'quiet'],
   // кожна синхронізація з сайтом обленерго (останні 7 днів)
   SyncLog: ['at', 'ok', 'code', 'ms', 'group', 'days', 'events', 'error']
 };

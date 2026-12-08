@@ -22,7 +22,7 @@ export interface LocalPush extends PushPrefs {
   enabled: boolean;
 }
 
-const DEFAULTS: LocalPush = { enabled: false, name: '', leads: [30], changes: true, tomorrow: true, grey: false, restore: false, sync: true };
+const DEFAULTS: LocalPush = { enabled: false, name: '', leads: [30], changes: true, tomorrow: true, grey: false, restore: false, sync: true, quiet: '00:00-07:00' };
 const KEY = 'lightwatch.push';
 
 export function loadPushPrefs(): LocalPush {
@@ -75,6 +75,7 @@ export async function applyPushPrefs(cfg: Config, next: LocalPush): Promise<Loca
       grey: next.grey,
       restore: next.restore,
       sync: next.sync,
+      quiet: next.quiet,
       app_url: location.origin + location.pathname
     });
   }

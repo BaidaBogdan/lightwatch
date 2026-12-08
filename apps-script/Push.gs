@@ -7,7 +7,9 @@
  *   tomorrow — поява графіка на завтра;
  *   grey     — враховувати «час на перемикання» (попереджати від його початку, м'якший текст);
  *   restore  — «світло має з'явитися» в кінці відключення;
- *   sync     — збій синхронізації з сайтом обленерго (≈15 хв) і відновлення.
+ *   sync     — збій синхронізації з сайтом обленерго (≈15 хв) і відновлення;
+ *   quiet    — тихі години 'ГГ:ХХ-ГГ:ХХ' ('' = типові 00:00–07:00, 'off' = вимкнено): у цей час пушів немає,
+ *              а якщо вночі змінився графік або попередження стосувалось ранку — по завершенні приходить підсумок.
  *
  * alertTick (щохвилини) читає лише кешований STATE — без запитів до сайту обленерго.
  * Шифрування і підпис — WebPush.gs (згенерований файл).
@@ -45,6 +47,7 @@ function actionSubscribePush(req) {
       grey: req.grey === true,
       restore: req.restore === true,
       sync: req.sync !== false,
+      quiet: req.quiet === undefined ? (existing ? existing.quiet || '' : '') : parseQuiet(req.quiet),
       created_at: existing ? existing.created_at : nowIso()
     };
     replaceWhere('PushSubs', function (r) { return r.endpoint === endpoint; }, [row]);
@@ -93,10 +96,12 @@ function alertTick() {
 function sendDueAlerts(now) {
   var st = loadState();
   if (!st.days) return 0;
+  var k0 = kyivNow(now);
+  var digests = sendMorningDigests(st, k0);
   var subs = readTable('PushSubs').map(function (r) {
     return { id: subId(r.endpoint), endpoint: r.endpoint, row: r, leads: splitLeads(r.leads), grey: r.grey, restore: r.restore };
   }).filter(function (s) { return s.leads.length || s.restore; });
-  if (!subs.length) return 0;
+  if (!subs.length) return digests;
 
   var k = kyivNow(now);
   var props = PropertiesService.getScriptProperties();
@@ -104,15 +109,24 @@ function sendDueAlerts(now) {
   try { sent = JSON.parse(props.getProperty('SENT') || '{}'); } catch (e) { sent = {}; }
 
   var due = dueAlerts(st.days, subs, k, sent);
-  if (!due.length) return 0;
+  if (!due.length) return digests;
 
   var byEndpoint = {};
   subs.forEach(function (s) { byEndpoint[s.endpoint] = s.row; });
   var gone = {};
-  var count = 0;
+  var count = digests;
+  var missed = loadMissed();
+  var missedBefore = JSON.stringify(missed);
   due.forEach(function (a) {
     a.keys.forEach(function (key) { sent[key] = k.date; });
     if (gone[a.endpoint]) return;
+    var q = quietOf(byEndpoint[a.endpoint].quiet);
+    if (inQuiet(q, k.min)) {
+      // попередження про відключення після тихих годин — нагадаємо в ранковому підсумку
+      var end = quietEnd(q, k);
+      if (a.point && (a.point.date > end.date || (a.point.date === end.date && hmMin(a.point.hm) >= end.min))) missed[a.endpoint] = true;
+      return;
+    }
     var code = sendPush(byEndpoint[a.endpoint], a.payload);
     if (code === 404 || code === 410) gone[a.endpoint] = true;
     else if (code < 400) count++;
@@ -123,8 +137,35 @@ function sendDueAlerts(now) {
   var keep = addDays(k.date, -2);
   Object.keys(sent).forEach(function (key) { if (sent[key] < keep) delete sent[key]; });
   props.setProperty('SENT', JSON.stringify(sent));
+  if (JSON.stringify(missed) !== missedBefore) saveMissed(missed);
   removeGone(gone);
   return count;
+}
+
+/** По завершенні тихих годин — підсумок тим, кому вночі не надіслали важливе. */
+function sendMorningDigests(st, k) {
+  var missed = loadMissed();
+  var ids = Object.keys(missed);
+  if (!ids.length) return 0;
+  var rows = readTable('PushSubs');
+  var gone = {};
+  var count = 0;
+  rows.forEach(function (r) {
+    if (!missed[r.endpoint] || inQuiet(quietOf(r.quiet), k.min)) return;
+    delete missed[r.endpoint];
+    var code = sendPush(r, { title: '🌅 Графік на сьогодні', body: morningText(st.days, k), tag: 'graph-' + k.date, url: './?open=now' });
+    if (code === 404 || code === 410) gone[r.endpoint] = true;
+    else if (code < 400) count++;
+  });
+  // підписки, яких уже немає
+  ids.forEach(function (id) { if (!rows.some(function (r) { return r.endpoint === id; })) delete missed[id]; });
+  saveMissed(missed);
+  removeGone(gone);
+  return count;
+}
+
+function hmMin(hm) {
+  return Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 }
 
 /**
@@ -139,6 +180,7 @@ function sendChangePushes(events, oldDays, newDays, k) {
   var sent = {};
   try { sent = JSON.parse(props.getProperty('SENT') || '{}'); } catch (e) { sent = {}; }
   var gone = {};
+  var missed = loadMissed();
   rows.forEach(function (r) {
     var sub = { id: subId(r.endpoint), endpoint: r.endpoint, leads: splitLeads(r.leads) };
     var u = r.changes || sub.leads.length ? urgentChange(oldDays, newDays, sub, k) : null;
@@ -156,6 +198,10 @@ function sendChangePushes(events, oldDays, newDays, k) {
       var p = eventPayload(ev, k);
       if (p) out.push(p);
     });
+    if (out.length && inQuiet(quietOf(r.quiet), k.min)) {
+      missed[r.endpoint] = true; // розповімо по завершенні тихих годин
+      return;
+    }
     out.forEach(function (p) {
       if (gone[r.endpoint]) return;
       var code = sendPush(r, p);
@@ -164,6 +210,7 @@ function sendChangePushes(events, oldDays, newDays, k) {
     });
   });
   props.setProperty('SENT', JSON.stringify(sent));
+  saveMissed(missed);
   removeGone(gone);
 }
 
@@ -232,8 +279,33 @@ function subPrefs(row) {
     tomorrow: !!row.tomorrow,
     grey: !!row.grey,
     restore: !!row.restore,
-    sync: !!row.sync
+    sync: !!row.sync,
+    quiet: quietText(row.quiet)
   };
+}
+
+/** Для клієнта: '00:00-07:00' або '' (вимкнено). */
+function quietText(v) {
+  var q = quietOf(v);
+  return q ? hmOf(q.from) + '-' + hmOf(q.to) : '';
+}
+
+/** Від клієнта: '' → 'off', 'ГГ:ХХ-ГГ:ХХ' (ціла година чи пів) → як є. */
+function parseQuiet(v) {
+  v = str(v);
+  if (!v) return 'off';
+  var m = /^([01]\d|2[0-3]):(00|30)-([01]\d|2[0-3]):(00|30)$/.exec(v);
+  if (!m || v.slice(0, 5) === v.slice(6)) throw new ApiError('Тихі години — у форматі ГГ:ХХ-ГГ:ХХ');
+  return v;
+}
+
+/** Пристрої, яким уночі не надіслали щось важливе: { endpoint: true }. */
+function loadMissed() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('QUIET_MISSED') || '{}'); } catch (e) { return {}; }
+}
+
+function saveMissed(m) {
+  PropertiesService.getScriptProperties().setProperty('QUIET_MISSED', JSON.stringify(m));
 }
 
 function parseLeads(v) {

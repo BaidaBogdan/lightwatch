@@ -51,7 +51,7 @@ function fetchAndDiff(now) {
     saveState(st);
     logSync({ at: st.lastFetchAt, ok: false, code: e.code || '', ms: Date.now() - t0, group: addr.group, days: '', events: '', error: e.message });
     if (st.errorCount === FAIL_ALERT_AFTER) {
-      broadcast(function (s) { return s.sync; }, syncDownPayload(st));
+      broadcast(function (s) { return s.sync && !inQuiet(quietOf(s.quiet), k.min); }, syncDownPayload(st));
     }
     console.warn('графік: ' + e.message);
     return [{ kind: 'error', error: e.message }];
@@ -100,7 +100,7 @@ function fetchAndDiff(now) {
   });
 
   if (hadErrors) {
-    broadcast(function (s) { return s.sync; }, {
+    broadcast(function (s) { return s.sync && !inQuiet(quietOf(s.quiet), k.min); }, {
       title: '✅ Графік знову оновлюється',
       body: 'Зв\'язок із сайтом обленерго відновився' + (failingSince ? ' (збій тривав ' + durationText((Date.parse(stamp) - Date.parse(failingSince)) / 60000) + ')' : '') + '.',
       tag: 'sync',

@@ -31,4 +31,6 @@ export interface PushPrefs {
   restore: boolean;
   /** збій синхронізації з сайтом обленерго */
   sync: boolean;
+  /** тихі години 'ГГ:ХХ-ГГ:ХХ' або '' — вимкнено */
+  quiet: string;
 }

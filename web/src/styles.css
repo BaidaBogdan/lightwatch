@@ -75,7 +75,7 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
 .btn.link.danger { color: var(--danger); }
 
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-.field input {
+.field input, .field select {
   font-size: 16px; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
   background: var(--bg); color: var(--text);
 }
@@ -163,6 +163,8 @@ fieldset.card:disabled { opacity: 0.5; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .toggle-row + .toggle-row { border-top: 1px solid var(--border); }
 .field input:disabled { opacity: 0.7; }
+.field select { appearance: none; -webkit-appearance: none; }
+.quiet-range { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
 
 /* Статус «зараз» */
 .status { display: flex; gap: 14px; align-items: center; padding: 18px 16px; }

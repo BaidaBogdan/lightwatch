@@ -198,6 +198,8 @@ function Notifications() {
         />
       </fieldset>
 
+      <Quiet value={draft.quiet} disabled={!draft.enabled} set={(quiet) => set({ quiet })} />
+
       <fieldset className="card plain" disabled={!draft.enabled}>
         <label className="field">
           <span>Назва пристрою (для себе)</span>
@@ -217,5 +219,48 @@ function Toggle({ label, hint, on, set }: { label: string; hint: string; on: boo
       </div>
       <button type="button" role="switch" aria-checked={on} aria-label={label} className={`switch ${on ? 'on' : ''}`} onClick={() => set(!on)} />
     </div>
+  );
+}
+
+const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+const QUIET_DEFAULT = '00:00-07:00';
+
+/** Тихі години: '' — вимкнено, інакше 'ГГ:ХХ-ГГ:ХХ'. */
+function Quiet({ value, disabled, set }: { value: string; disabled: boolean; set: (v: string) => void }) {
+  const [from, to] = (value || QUIET_DEFAULT).split('-');
+  const pick = (f: string, t: string) => {
+    if (f !== t) set(`${f}-${t}`);
+  };
+  const options = (skip: string) =>
+    [...new Set([...HOURS, from, to])].sort().map((h) => (
+      <option key={h} value={h} disabled={h === skip}>
+        {h}
+      </option>
+    ));
+  return (
+    <fieldset className="card plain" disabled={disabled}>
+      <Toggle
+        label="Тихі години"
+        hint="вночі без сповіщень; якщо щось змінилось — один підсумок зранку"
+        on={!!value}
+        set={(v) => set(v ? QUIET_DEFAULT : '')}
+      />
+      {value && (
+        <div className="quiet-range">
+          <label className="field">
+            <span>з</span>
+            <select value={from} onChange={(e) => pick(e.target.value, to)}>
+              {options(to)}
+            </select>
+          </label>
+          <label className="field">
+            <span>до</span>
+            <select value={to} onChange={(e) => pick(from, e.target.value)}>
+              {options(from)}
+            </select>
+          </label>
+        </div>
+      )}
+    </fieldset>
   );
 }

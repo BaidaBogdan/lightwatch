@@ -229,7 +229,7 @@ function dueAlerts(days, subs, now, sent) {
           }
           payload.tag = 'soon-' + point.date + '-' + point.hm;
           payload.url = './?open=now';
-          out.push({ endpoint: sub.endpoint, keys: due, payload: payload });
+          out.push({ endpoint: sub.endpoint, keys: due, payload: payload, point: point });
         }
       }
 
@@ -315,4 +315,38 @@ function urgentChange(oldDays, newDays, sub, now) {
     body: 'За новим графіком без світла ' + range,
     keys: keys
   };
+}
+
+// ---------- тихі години ----------
+
+var QUIET_DEFAULT = '00:00-07:00';
+
+/** Тихі години з рядка PushSubs: '' (не задано) → типові 00:00–07:00, 'off' → немає. → { from, to } у хвилинах або null. */
+function quietOf(v) {
+  v = String(v === undefined || v === null ? '' : v).trim();
+  if (v === 'off') return null;
+  var m = /^(\d\d):(\d\d)-(\d\d):(\d\d)$/.exec(v || QUIET_DEFAULT) || /^(\d\d):(\d\d)-(\d\d):(\d\d)$/.exec(QUIET_DEFAULT);
+  var from = Number(m[1]) * 60 + Number(m[2]);
+  var to = Number(m[3]) * 60 + Number(m[4]);
+  return from === to ? null : { from: from, to: to };
+}
+
+/** Чи хвилина доби min — у тихих годинах q (можуть переходити через північ). */
+function inQuiet(q, min) {
+  if (!q) return false;
+  return q.from < q.to ? min >= q.from && min < q.to : min >= q.from || min < q.to;
+}
+
+/** Найближчий кінець тихих годин після (або в) моменту now — { date, min }. */
+function quietEnd(q, now) {
+  var date = now.min < q.to ? now.date : addDays(now.date, 1);
+  return { date: date, min: q.to };
+}
+
+/** Ранковий підсумок після тихих годин: що зараз і які відключення далі сьогодні. */
+function morningText(days, now) {
+  var d = days && days[now.date];
+  if (!d) return 'Графіка на сьогодні поки немає.';
+  var ahead = aheadText(d.slots, Math.floor(now.min / SLOT_MIN));
+  return ahead ? 'Відключення далі: ' + ahead : 'Сьогодні більше відключень немає.';
 }
