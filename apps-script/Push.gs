@@ -144,9 +144,9 @@ function sendChangePushes(events, oldDays, newDays, k) {
     var u = r.changes || sub.leads.length ? urgentChange(oldDays, newDays, sub, k) : null;
     var out = [];
     if (u) {
-      var day = newDays[u.end.date];
-      var later = day ? laterText(day.slots, Number(u.end.hm.slice(0, 2)) * 60 + Number(u.end.hm.slice(3))) : '';
-      var body = u.body + (later ? '. Далі: ' + later : '');
+      var same = events.filter(function (ev) { return ev.date === u.date && ev.kind === 'changed'; })[0];
+      var diff = same ? aheadSummary(same.before, same.after, same.date === today ? k.min : null) : null;
+      var body = u.body + (diff ? '. ' + diff : '');
       out.push({ title: u.title, body: body, tag: 'graph-' + u.date, url: './?open=now' });
       u.keys.forEach(function (key) { sent[key] = today; });
     }

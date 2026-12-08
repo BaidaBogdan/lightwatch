@@ -126,34 +126,34 @@ function changeSummary(before, after) {
   return 'Було: ' + was + '. Стало: ' + now;
 }
 
-/** Відрізки, що починаються не раніше fromMin: '18:00–20:00, 22:00–24:00' або ''. */
-function laterText(slots, fromMin) {
-  return findBlocks(slots).filter(function (b) {
-    return (b.hardStart === null ? b.start : b.hardStart) * SLOT_MIN >= fromMin;
-  }).map(blockText).join(', ');
+/**
+ * Відрізки дня від слоту from: те, що вже йде, — 'зараз–18:00'; минуле відкидаємо.
+ * '' — від from відключень немає.
+ */
+function aheadText(slots, from) {
+  return findBlocks(slots).map(function (b) {
+    if (b.hardStart === null) {
+      if (b.end <= from) return '';
+      return b.start <= from ? '~зараз–' + hmOf(b.end * SLOT_MIN) : blockText(b);
+    }
+    if (b.hardEnd <= from) return '';
+    return b.hardStart <= from ? 'зараз–' + hmOf(b.hardEnd * SLOT_MIN) : blockText(b);
+  }).filter(Boolean).join(', ');
 }
 
 /**
- * Опис зміни для пуша — лише теперішнє і майбутнє (минуле нікого не цікавить).
+ * «Було / Стало» для пуша — лише від теперішнього моменту (минуле нікого не цікавить).
  * fromMin — поточна хвилина для сьогоднішнього дня, null — для майбутнього дня (весь день).
  * Повертає null, якщо від fromMin нічого не змінилось.
  */
 function aheadSummary(before, after, fromMin) {
   var from = fromMin === null ? 0 : Math.floor(fromMin / SLOT_MIN);
-  if (before && before.slice(from) === after.slice(from)) return null;
-  if (fromMin === null) {
-    var all = daySummary(after);
-    return all === 'без відключень' ? 'Відключень не заплановано' : 'Тепер: ' + all;
-  }
-  var parts = [];
-  var cur = findBlocks(after).filter(function (b) {
-    return b.hardStart !== null && b.hardStart <= from && b.hardEnd > from;
-  })[0];
-  if (cur) parts.push('Зараз світла немає — до ' + hmOf(cur.hardEnd * SLOT_MIN));
-  var later = laterText(after, (from + 1) * SLOT_MIN);
-  if (later) parts.push((cur ? 'Далі: ' : 'Наступні відключення: ') + later);
-  else parts.push(cur ? 'Більше відключень сьогодні немає' : 'Відключень до кінця дня немає');
-  return parts.join('. ');
+  before = before || '';
+  if (before.slice(from) === after.slice(from)) return null;
+  var was = aheadText(before, from) || 'без відключень';
+  var now = aheadText(after, from) || 'без відключень';
+  if (was === now) return 'Змінились вікна перемикання. Графік: ' + now;
+  return 'Було: ' + was + '. Стало: ' + now;
 }
 
 /** '1 год 30 хв', '45 хв', '2 год'. */
@@ -289,7 +289,6 @@ function urgentChange(oldDays, newDays, sub, now) {
       date: startP.date,
       title: '⚡ Графік змінено — світла вже немає',
       body: 'За новим графіком без світла ' + endText,
-      end: endP,
       keys: []
     };
   }
@@ -314,7 +313,6 @@ function urgentChange(oldDays, newDays, sub, now) {
     date: startP.date,
     title: '⚡ Графік змінено — відключення через ' + durationText(inMin),
     body: 'За новим графіком без світла ' + range,
-    end: endP,
     keys: keys
   };
 }
