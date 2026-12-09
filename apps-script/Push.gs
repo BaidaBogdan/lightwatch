@@ -182,7 +182,7 @@ function sendChangePushes(events, oldDays, newDays, k) {
   var gone = {};
   var missed = loadMissed();
   rows.forEach(function (r) {
-    var sub = { id: subId(r.endpoint), endpoint: r.endpoint, leads: splitLeads(r.leads) };
+    var sub = { id: subId(r.endpoint), endpoint: r.endpoint, leads: splitLeads(r.leads), grey: r.grey };
     var u = r.changes || sub.leads.length ? urgentChange(oldDays, newDays, sub, k) : null;
     var out = [];
     if (u) {
@@ -202,6 +202,7 @@ function sendChangePushes(events, oldDays, newDays, k) {
       missed[r.endpoint] = true; // розповімо по завершенні тихих годин
       return;
     }
+    mergeSoonAlert(out, newDays, sub, k, sent);
     out.forEach(function (p) {
       if (gone[r.endpoint]) return;
       var code = sendPush(r, p);
@@ -212,6 +213,42 @@ function sendChangePushes(events, oldDays, newDays, k) {
   props.setProperty('SENT', JSON.stringify(sent));
   saveMissed(missed);
   removeGone(gone);
+}
+
+/** Попередження, що прийшло б упродовж стількох хвилин після пуша про зміну, вливаємо в нього. */
+var MERGE_WINDOW_MIN = 15;
+
+/**
+ * Щоб «графік змінено» і «відключення через N» не приходили парою: якщо в найближчі MERGE_WINDOW_MIN хв
+ * пристрою має прийти попередження, воно стає заголовком пуша про зміну, а його ключі позначаються надісланими.
+ */
+function mergeSoonAlert(out, days, sub, k, sent) {
+  if (!out.length || !sub.leads.length) return;
+  var first = null;
+  var keys = [];
+  var local = Object.create(sent);
+  for (var i = 0; i <= MERGE_WINDOW_MIN; i++) {
+    var t = shiftKyiv(k, i);
+    dueAlerts(days, [sub], t, local).forEach(function (a) {
+      if (!a.point) return; // «світло має з'явитися» — окремо
+      a.keys.forEach(function (key) { local[key] = true; keys.push(key); });
+      if (!first) first = a;
+    });
+  }
+  if (!first) return;
+  var target = out.filter(function (p) { return p.tag === 'graph-' + first.point.date; })[0] || out[0];
+  if (/^⚡/.test(target.title)) return; // термінова зміна вже сама про відключення
+  var left = dayDiff(k.date, first.point.date) * 1440 + hmMin(first.point.hm) - k.min;
+  var what = first.payload.title.replace(/^⚡\s*/, '').replace(/через .*$/, 'через ' + durationText(left));
+  target.title = '⚡ Графік змінено — ' + what.charAt(0).toLowerCase() + what.slice(1);
+  target.body = first.payload.body + '. ' + target.body;
+  keys.forEach(function (key) { sent[key] = k.date; });
+}
+
+/** Київський момент через n хвилин. */
+function shiftKyiv(k, n) {
+  var min = k.min + n;
+  return min < 1440 ? { date: k.date, min: min } : { date: addDays(k.date, 1), min: min - 1440 };
 }
 
 // ---------- відправка ----------

@@ -354,7 +354,9 @@ test('зміна графіка: відключення далеко або вж
   const w = world();
   w.subscribe('me', { leads: [30] });
   w.ctx.fetchAndDiff(at('09:00'));
-  // відключення 11:00 вже було відоме; змінилось лише закінчення
+  // відключення 11:00 вже було відоме (попередження о 10:30 прийшло); змінилось лише закінчення
+  w.ctx.sendDueAlerts(at('10:30'));
+  assert.deepEqual(w.inbox().map((m) => m.title), ['⚡ Відключення через 30 хв']);
   w.state.graph = graphResponse({ '2026-12-07': slots('11:00-15:30') });
   w.ctx.fetchAndDiff(at('10:45'));
   assert.deepEqual(w.inbox().map((m) => m.title), ['🔄 Графік на сьогодні змінено']);
@@ -437,4 +439,26 @@ test('тихі години: нічне відключення без ранко
   w.inbox();
   for (const hm of ['02:30', '07:00', '07:01']) w.ctx.sendDueAlerts(at(hm));
   assert.deepEqual(w.inbox(), []);
+});
+
+test('зміна графіка + попередження впритик — один пуш, а не пара', () => {
+  const w = world();
+  w.subscribe('me', { leads: [60, 15] });
+  w.subscribe('grey', { leads: [30], grey: true });
+  w.ctx.fetchAndDiff(at('12:00'));
+  w.inbox();
+  // о 15:00 з'являється відключення 16:00 (перемикання з 15:30)
+  w.state.graph = graphResponse({ '2026-12-07': slots('11:00-14:30', '~15:30-16:00', '16:00-18:00') });
+  w.ctx.fetchAndDiff(at('15:00'));
+  const msgs = w.inbox().sort((a, b) => a.to.localeCompare(b.to));
+  assert.deepEqual(msgs.map((m) => `${m.to}: ${m.title}`), [
+    'grey: ⚡ Графік змінено — можливе відключення через 30 хв',
+    'me: ⚡ Графік змінено — відключення через 1 год'
+  ]);
+  assert.equal(msgs[1].body, 'За графіком без світла 16:00–18:00. Було: без відключень. Стало: 16:00–18:00');
+  // наступні хвилини — тиша; попередження за 15 хв приходить у свій час
+  for (const hm of ['15:01', '15:05', '15:10']) w.ctx.sendDueAlerts(at(hm));
+  assert.deepEqual(w.inbox(), []);
+  w.ctx.sendDueAlerts(at('15:45'));
+  assert.deepEqual(w.inbox().map((m) => `${m.to}: ${m.title}`), ['me: ⚡ Відключення через 15 хв']);
 });
