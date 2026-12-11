@@ -168,7 +168,9 @@ function checkGroup(addr, st, today) {
   var list = (json && json.buildingNames) || [];
   var b = list.filter(function (x) { return String(x.buildingName) === addr.building; })[0];
   var g = b && String(b.chergGpv || '');
-  if (!g || !/^\d+(\.\d+)?$/.test(g) || g === addr.group) return null;
+  if (!g || !/^\d+(\.\d+)?(#.*)?$/.test(g)) return null;
+  g = groupBase(g); // '1.2#Пд' → '1.2': суфікс — лише позначка підчерги, запит і так за базовою чергою
+  if (g === groupBase(addr.group)) return null;
   PropertiesService.getScriptProperties().setProperty('GROUP', g);
   broadcast(function () { return true; }, {
     title: '⚙️ Змінилась черга',

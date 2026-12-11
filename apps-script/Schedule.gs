@@ -29,13 +29,29 @@ function parseGraphs(json, group) {
   members.forEach(function (m) {
     var date = String(m.dateGraph || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-    var g = m.dataJson && m.dataJson[group];
+    var g = groupData(m.dataJson, group);
     var prev = out[date];
     var rec = { slots: g ? normalizeTimes(g.times) : ALL_ON, dateCreate: String(m.dateCreate || '') };
     // кілька версій на одну дату — беремо найновішу
     if (!prev || rec.dateCreate > prev.dateCreate) out[date] = rec;
   });
   return out;
+}
+
+/** Черга без суфікса підчерги: '1.2#Пд' → '1.2'. */
+function groupBase(group) {
+  return String(group || '').split('#')[0].trim();
+}
+
+/**
+ * dataJson[черга]; ключ може мати суфікс ('1.2#Пд' з грудня 2026) — як і сайт, порівнюємо частину до '#'.
+ */
+function groupData(dataJson, group) {
+  if (!dataJson) return null;
+  if (dataJson[group]) return dataJson[group];
+  var base = groupBase(group);
+  var key = Object.keys(dataJson).filter(function (k) { return groupBase(k) === base; })[0];
+  return key ? dataJson[key] : null;
 }
 
 function slotHm(i) {

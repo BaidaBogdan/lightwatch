@@ -14,7 +14,7 @@ test('parseGraphs: реальна відповідь API → два дні по 
   assert.equal(ctx.offHours(g['2026-12-08'].slots), 7);
 });
 
-test('parseGraphs: немає черги в dataJson → без відключень; дві версії дня → новіша', () => {
+test('parseGraphs: немає черги в dataJsopfrn → без відключень; дві версії дня → новіша', () => {
   const json = {
     'hydra:member': [
       { dateCreate: '2026-12-07T08:00:00Z', dateGraph: '2026-12-07T00:00:00Z', dataJson: { '1.2': { times: { '10:00': '1' } } } },
@@ -25,6 +25,18 @@ test('parseGraphs: немає черги в dataJson → без відключе
   const g = ctx.parseGraphs(json, '1.2');
   assert.equal(g['2026-12-07'].slots, slots('11:00-11:30'));
   assert.equal(g['2026-12-08'].slots, '0'.repeat(48));
+});
+
+test('parseGraphs: ключ черги з суфіксом (1.2#Пд) — як у реальному API з 11.12.2026', () => {
+  const json = {
+    'hydra:member': [
+      { dateCreate: '2026-12-11T14:58:11Z', dateGraph: '2026-12-11T00:00:00Z', dataJson: { '1.2#Пд': { times: { '06:00': '1', '06:30': '10' } } } },
+      { dateCreate: '2026-12-11T15:00:00Z', dateGraph: '2026-12-12T00:00:00Z', dataJson: { '1.21#Пд': { times: { '06:00': '1' } } } }
+    ]
+  };
+  const g = ctx.parseGraphs(json, '1.2');
+  assert.equal(g['2026-12-11'].slots, slots('06:00-06:30', '~06:30-07:00'));
+  assert.equal(g['2026-12-12'].slots, '0'.repeat(48));
 });
 
 test('findBlocks / daySummary: межі доби, лише перемикання', () => {
