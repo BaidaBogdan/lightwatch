@@ -177,6 +177,29 @@ test('збій синхронізації: пуш після 3 невдач по
   assert.match(up[0].body, /збій тривав/);
 });
 
+test('графіків не опубліковано (member: null, totalItems: 0) — не збій; незрозуміла відповідь — збій', () => {
+  const w = world();
+  w.subscribe('me');
+  w.ctx.fetchAndDiff(at('10:00'));
+  w.state.graph = { '@type': 'hydra:Collection', 'hydra:member': null, 'hydra:totalItems': 0 };
+  for (const hm of ['10:00', '10:05', '10:10', '10:15']) w.ctx.fetchAndDiff(at(hm, '2026-12-08'));
+  assert.deepEqual(w.inbox(), []);
+  let boot = w.api('bootstrap').data;
+  assert.equal(boot.errorCount, 0);
+  assert.equal(boot.lastError, '');
+  assert.deepEqual(Object.keys(boot.days), ['2026-12-07'], 'на сьогодні графіка немає');
+
+  w.state.graph = graphResponse({ '2026-12-08': slots('18:00-20:00') });
+  w.ctx.fetchAndDiff(at('11:00', '2026-12-08'));
+  assert.deepEqual(w.inbox().map((m) => m.title), ['📅 Графік на сьогодні'], 'графік з\'явився знову');
+
+  w.state.graph = { 'hydra:member': null };
+  w.ctx.fetchAndDiff(at('11:05', '2026-12-08'));
+  boot = w.api('bootstrap').data;
+  assert.equal(boot.errorCount, 1);
+  assert.equal(boot.lastError, 'неочікувана відповідь API');
+});
+
 test('коротка невдача (1–2 рази) — без пушів', () => {
   const w = world();
   w.subscribe('me');

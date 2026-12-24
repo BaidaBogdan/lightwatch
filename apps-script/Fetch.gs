@@ -157,6 +157,8 @@ function fetchGraphs(addr, today) {
   var json = getJson('/a_gpv_g?' + query(params), {
     'X-debug-key': Utilities.base64Encode(path, Utilities.Charset.UTF_8)
   });
+  // графіків на ці дати не опубліковано: сайт віддає member: null (а не []) і totalItems: 0 — це не збій
+  if (json && json['hydra:member'] === null && json['hydra:totalItems'] === 0) return {};
   if (!json || !Array.isArray(json['hydra:member'])) throw new Error('неочікувана відповідь API');
   return parseGraphs(json, addr.group);
 }
